@@ -57,7 +57,7 @@ devhost help                                         # all commands
 | Group | Commands |
 |---|---|
 | Services | `start`, `stop`, `restart`, `status`, `stats`, `autostart` |
-| Sites | `list`, `info`, `add`, `remove`, `edit`, `open`, `enable`, `disable` |
+| Sites | `list [text]`, `info`, `add`, `remove`, `edit`, `open`, `enable`, `disable` |
 | PHP | `php <domain> <X.Y>`, `php list`, `php which`, `php ini`, `php suggest`¹, `php install`², `shell-init` |
 | Debugging and errors | `php xdebug`, `php level` |
 | Email | `mail`, `mail --url` |

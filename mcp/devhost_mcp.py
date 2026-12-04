@@ -254,8 +254,10 @@ TOOLS = [
     # read-only
     ("status", "Status of the devhost services: Apache, PHP versions, MySQL instances, Mailpit.", S(), RO,
      lambda a: run(["status"])),
-    ("list_sites", "List every site with its PHP version, database instance, SSL, state and document root.", S(), RO,
-     lambda a: run(["list"])),
+    ("list_sites", "List the sites with their PHP version, database instance, SSL, state and document root. "
+     "Optional text: only the sites whose domain, aliases, PHP version, database or root contain it (case-insensitive).",
+     S({"text": {"type": "string", "description": "Filter text, e.g. shop or 7.4"}}), RO,
+     lambda a: run(["list"] + ([arg(a, "text", r"^[^\x00-\x1f]{1,100}$")] if a.get("text") else []))),
     ("site_info", "Details of one site: aliases, root, project folder, PHP version and ports, error level, database, certificate, log path.",
      S({"domain": P_DOMAIN}, ["domain"]), RO, lambda a: run(["info", arg(a, "domain", DOMAIN)])),
     ("php_versions", "Installed PHP versions with their ports, state and number of sites.", S(), RO,

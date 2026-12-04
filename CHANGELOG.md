@@ -8,6 +8,9 @@
 - `logs -n N`: number of lines to show.
 - `mail --url`: prints the Mailpit address.
 - Colors are off when `NO_COLOR` is set.
+- `help` (and `devhost` alone) starts with an ASCII version of the logo and the version number.
+- `list [text]`: only the sites whose domain, aliases, PHP version, database or root contain the text. The MCP tool `list_sites` takes the same filter.
+- `list`: PHP version in blue, database in orange, SSL in dark green, state green (on) or red (off).
 - The `init` configuration template has a single MySQL 8.4 instance on port 3306.
 
 ### macOS

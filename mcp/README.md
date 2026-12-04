@@ -53,7 +53,7 @@ Install Python with `scoop install python` if it is missing. Windows asks for ad
 | Tool | What it does | Kind |
 |---|---|---|
 | `status` | state of Apache, PHP, MySQL, Mailpit | read |
-| `list_sites` | sites with PHP version, database, SSL, state, root | read |
+| `list_sites` | sites with PHP version, database, SSL, state, root; optional filter text | read |
 | `site_info` | details of one site | read |
 | `php_versions` | installed PHP versions, ports, state | read |
 | `php_levels` | error level per PHP version and per site | read |

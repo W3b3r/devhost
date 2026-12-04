@@ -51,10 +51,10 @@ msg() { tr_ "$1"; shift; printf -- "$_T" "$@"; }
 # ---------------------------------------------------------------- output
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   C_RED=$'\033[31m'; C_GRN=$'\033[32m'; C_YEL=$'\033[33m'; C_BLU=$'\033[34m'; C_DIM=$'\033[2m'; C_B=$'\033[1m'; C_0=$'\033[0m'
-  C_MAG=$'\033[35m'; C_CYN=$'\033[36m'; C_ORG=$'\033[38;5;208m'; C_PNK=$'\033[38;5;204m'
+  C_MAG=$'\033[35m'; C_CYN=$'\033[36m'; C_ORG=$'\033[38;5;208m'; C_PNK=$'\033[38;5;204m'; C_DGR=$'\033[38;5;28m'; C_PUR=$'\033[38;5;99m'; C_GRY=$'\033[38;5;245m'
 else
   C_RED=""; C_GRN=""; C_YEL=""; C_BLU=""; C_DIM=""; C_B=""; C_0=""
-  C_MAG=""; C_CYN=""; C_ORG=""; C_PNK=""
+  C_MAG=""; C_CYN=""; C_ORG=""; C_PNK=""; C_DGR=""; C_PUR=""; C_GRY=""
 fi
 info() { tr_ "$1"; shift; printf -- "${C_BLU}›${C_0} $_T\n" "$@"; }
 ok()   { tr_ "$1"; shift; printf -- "${C_GRN}✓${C_0} $_T\n" "$@"; }
@@ -72,7 +72,7 @@ tr_ph() {
   if [ "$UI_LANG" = it ]; then
     s="${s//<domain>/<dominio>}"; s="${s//<name>/<nome>}"; s="${s//\[service\]/[servizio]}"
     s="${s//<address>/<indirizzo>}"; s="${s//<level>/<livello>}"; s="${s//\[what\]/[cosa]}"
-    s="${s//<site|/<sito|}"; s="${s//<instance>/<istanza>}"
+    s="${s//<site|/<sito|}"; s="${s//<instance>/<istanza>}"; s="${s//\[text\]/[testo]}"
   fi
   printf '%s' "$s"
 }
@@ -1016,15 +1016,40 @@ cmd_share() {
   esac
 }
 
+# site_matches <domain> <lowercase text>: prints the domain if one of its fields contains the text.
+# A function and not a case inside $( ): bash 3.2 cannot parse "case" inside a command substitution.
+site_matches() {
+  ( load_site "$1"
+    case "$(printf '%s ' "$DOMAIN" "$ALIASES" "$PHP" "$DB" "$ROOT" | tr '[:upper:]' '[:lower:]')" in
+      *"$2"*) printf '%s\n' "$1" ;;
+    esac )
+}
+
+# list [text]: with a text, only the sites whose domain, aliases, PHP, database or root contain it
 cmd_list() {
-  local s
-  section "$C_BLU" "$(msg 'Sites (%s)' "$(all_sites | wc -l | tr -d ' ')")"
+  local q s sites n
+  q="$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')"
+  if [ -n "$q" ]; then
+    sites="$(for s in $(all_sites); do site_matches "$s" "$q"; done)"
+  else
+    sites="$(all_sites)"
+  fi
+  n="$(printf '%s' "$sites" | grep -c . || true)"
+  if [ -n "$q" ]; then
+    section "$C_BLU" "$(msg 'Sites matching "%s" (%s)' "$1" "$n")"
+    [ "$n" -gt 0 ] || { info 'No site matches "%s"' "$1"; return 0; }
+  else
+    section "$C_BLU" "$(msg 'Sites (%s)' "$n")"
+  fi
   printf "${C_DIM}%-34s %-5s %-8s %-4s %-6s %s${C_0}\n" "$(msg 'DOMAIN')" PHP DB SSL "$(msg 'STATE')" ROOT
-  for s in $(all_sites); do
+  for s in $sites; do
     ( load_site "$s"
-      local st="on"; [ "$ENABLED" = yes ] || st="off"
-      local c="" ; [ "$ENABLED" = yes ] || c="$C_DIM"
-      printf "%s%-34s ${C_MAG}%-5s${C_0}%s %-8s %-4s %-6s ${C_DIM}%s${C_0}\n" "$c" "$DOMAIN" "$PHP" "$c" "$DB" "$SSL" "$st" "${ROOT/#$HOME/~}" )
+      # colors: PHP blue, MySQL orange, SSL dark green (dim when off), state green/red
+      local st="on" cst="$C_GRN" c="" cssl="$C_DGR"
+      [ "$ENABLED" = yes ] || { st="off"; cst="$C_RED"; c="$C_DIM"; }
+      [ "$SSL" = yes ] || cssl="$C_DIM"
+      printf "%s%-34s${C_0} ${C_BLU}%-5s${C_0} ${C_ORG}%-8s${C_0} %s%-4s${C_0} %s%-6s${C_0} ${C_DIM}%s${C_0}\n" \
+        "$c" "$DOMAIN" "$PHP" "$DB" "$cssl" "$SSL" "$cst" "$st" "${ROOT/#$HOME/~}" )
   done
 }
 
@@ -1685,8 +1710,19 @@ EOF
   esac
 }
 
+# Logo (same drawing as docs/logo.svg): terminal icon, "dev" in purple, "host" in gray
+logo_row() { printf '%s%s%s  %s%s%s%s %s%s%s\n' "$C_PUR" "$1" "$C_0" "$C_B" "$C_PUR" "$2" "$C_0" "$C_GRY" "$3" "$C_0"; }
+show_logo() {
+  logo_row '╭─────────╮' '     _              ' ' _                   _   '
+  logo_row "│ ${C_0}${C_DIM}● ●${C_0} ${C_GRN}●${C_0}${C_PUR}   │" '  __| |  ___ __   __' '| |__    ___   ___  | |_ '
+  logo_row '├─────────┤' ' / _` | / _ \\ \ / /' '| '\''_ \  / _ \ / __| | __|'
+  logo_row '│ ❯ ▁▁    │' '| (_| ||  __/ \ V / ' '| | | || (_) |\__ \ | |_ '
+  logo_row '╰─────────╯' ' \__,_| \___|  \_/  ' '|_| |_| \___/ |___/  \__|'
+}
+
 cmd_help() {
-  echo "${C_B}${C_CYN}devhost${C_0} ${C_DIM}$DEVHOST_VERSION${C_0} — Apache + PHP-FPM (brew) + mkcert + MySQL + Mailpit"
+  show_logo
+  printf '%s%s%s — Apache + PHP-FPM (brew) + mkcert + MySQL + Mailpit\n' "$C_DIM" "$(msg 'version %s' "$DEVHOST_VERSION")" "$C_0"
   echo
   section "$C_GRN" "Services"
   hcmd "start [service]"         "start (default: mail, PHP in use, apache)"
@@ -1698,7 +1734,7 @@ cmd_help() {
   hcmd "autostart [on|off]"      "start at boot (no argument: status)"
   echo
   section "$C_BLU" "Sites"
-  hcmd "list"                    "list of the sites"
+  hcmd "list [text]"             "list of the sites, or only those that contain the text"
   hcmd "info <domain>"           "site details"
   hcmd "add <domain> --root <dir>" "create a site with an SSL certificate"
   hnote 'options: --php X.Y  --db instance  --alias a,b  --project dir  --no-ssl'
@@ -1997,6 +2033,9 @@ _it() {
     "Press Enter to start ngrok") _T="Premi Invio per avviare ngrok" ;;
     "(Ctrl-C to cancel)…") _T="(Ctrl-C per annullare)…" ;;
     "Sites (%s)") _T="Siti (%s)" ;;
+    "version %s") _T="versione %s" ;;
+    "Sites matching \"%s\" (%s)") _T="Siti che contengono \"%s\" (%s)" ;;
+    "No site matches \"%s\"") _T="Nessun sito contiene \"%s\"" ;;
     "DOMAIN") _T="DOMINIO" ;;
     "STATE") _T="STATO" ;;
     "running") _T="attivo" ;;
@@ -2102,7 +2141,7 @@ _it() {
     "status of the services") _T="stato dei servizi" ;;
     "RAM used by each service") _T="RAM usata da ogni servizio" ;;
     "start at boot (no argument: status)") _T="avvio automatico all'accensione (senza argomenti: stato)" ;;
-    "list of the sites") _T="elenco dei siti" ;;
+    "list of the sites, or only those that contain the text") _T="elenco dei siti, o solo quelli che contengono il testo" ;;
     "site details") _T="dettagli del sito" ;;
     "create a site with an SSL certificate") _T="crea un sito con certificato SSL" ;;
     "remove the site (files and databases stay)") _T="rimuove il sito (file e database restano)" ;;
@@ -2216,7 +2255,7 @@ main() {
        case "$cmd" in
          add) cmd_add "$@" ;;
          remove|rm) cmd_remove "$@" ;;
-         list|ls) cmd_list ;;
+         list|ls) cmd_list "$@" ;;
          info) cmd_info "$@" ;;
          edit) cmd_edit "$@" ;;
          open) load_site "${1:-}"; open "$([ "$SSL" = yes ] && echo https || echo http)://$DOMAIN/" ;;

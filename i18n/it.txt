@@ -217,6 +217,9 @@ Ctrl-C closes the tunnel: devhost restores the Apache configuration by itself. |
 Press Enter to start ngrok ||| Premi Invio per avviare ngrok
 (Ctrl-C to cancel)… ||| (Ctrl-C per annullare)…
 Sites (%s) ||| Siti (%s)
+version %s ||| versione %s
+Sites matching "%s" (%s) ||| Siti che contengono "%s" (%s)
+No site matches "%s" ||| Nessun sito contiene "%s"
 DOMAIN ||| DOMINIO
 STATE ||| STATO
 running ||| attivo
@@ -322,7 +325,7 @@ restart ||| riavvia
 status of the services ||| stato dei servizi
 RAM used by each service ||| RAM usata da ogni servizio
 start at boot (no argument: status) ||| avvio automatico all'accensione (senza argomenti: stato)
-list of the sites ||| elenco dei siti
+list of the sites, or only those that contain the text ||| elenco dei siti, o solo quelli che contengono il testo
 site details ||| dettagli del sito
 create a site with an SSL certificate ||| crea un sito con certificato SSL
 remove the site (files and databases stay) ||| rimuove il sito (file e database restano)

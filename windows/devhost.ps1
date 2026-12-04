@@ -660,18 +660,34 @@ function Cmd-Remove($a) {
   Apply-Changes
 }
 
-function Cmd-List {
-  $all = Get-AllSites
-  Write-Section Blue 'Sites ({0})' $all.Count
+# list [text]: with a text, only the sites whose domain, aliases, PHP, database or root contain it
+function Cmd-List($a) {
+  $q = if ($a.Count -gt 0) { [string]$a[0] } else { '' }
+  $all = @(Get-AllSites)
+  if ($q) {
+    $all = @($all | Where-Object {
+      $s = Get-Site $_
+      ('{0} {1} {2} {3} {4}' -f $s.Domain, ($s.Aliases -join ' '), $s.Php, $s.Db, $s.Root).IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -ge 0
+    })
+    Write-Section Blue 'Sites matching "{0}" ({1})' $q $all.Count
+    if (-not $all.Count) { Write-Info 'No site matches "{0}"' $q; return }
+  } else {
+    Write-Section Blue 'Sites ({0})' $all.Count
+  }
   Write-Dim ('{0,-34} {1,-5} {2,-8} {3,-4} {4,-6} {5}' -f (T 'DOMAIN'), 'PHP', 'DB', 'SSL', (T 'STATE'), 'ROOT')
   foreach ($d in $all) {
     $s = Get-Site $d
     $st = if ($s.Enabled) { T 'on' } else { T 'off' }
     $ssl = if ($s.Ssl) { 'yes' } else { 'no' }
+    # colors: PHP blue, MySQL orange (DarkYellow), SSL dark green (gray when off), state green/red
     $c = if ($s.Enabled) { 'Gray' } else { 'DarkGray' }
+    $cSsl = if ($s.Ssl) { 'DarkGreen' } else { 'DarkGray' }
+    $cSt = if ($s.Enabled) { 'Green' } else { 'Red' }
     Write-Host ('{0,-34} ' -f $d) -NoNewline -ForegroundColor $c
-    Write-Host ('{0,-5} ' -f $s.Php) -NoNewline -ForegroundColor Magenta
-    Write-Host ('{0,-8} {1,-4} {2,-6} ' -f $s.Db, $ssl, $st) -NoNewline -ForegroundColor $c
+    Write-Host ('{0,-5} ' -f $s.Php) -NoNewline -ForegroundColor Blue
+    Write-Host ('{0,-8} ' -f $s.Db) -NoNewline -ForegroundColor DarkYellow
+    Write-Host ('{0,-4} ' -f $ssl) -NoNewline -ForegroundColor $cSsl
+    Write-Host ('{0,-6} ' -f $st) -NoNewline -ForegroundColor $cSt
     Write-Host ($s.Root -replace [regex]::Escape($env:USERPROFILE), '~') -ForegroundColor DarkGray
   }
 }
@@ -1349,7 +1365,7 @@ function global:composer {
 function Tr-Ph($s) {
   if ($UiLang -ne 'it') { return $s }
   foreach ($p in @(@('<domain>', '<dominio>'), @('<name>', '<nome>'), @('[service]', '[servizio]'), @('<address>', '<indirizzo>'),
-                   @('<level>', '<livello>'), @('[what]', '[cosa]'), @('<site|', '<sito|'), @('<instance>', '<istanza>'))) {
+                   @('<level>', '<livello>'), @('[what]', '[cosa]'), @('<site|', '<sito|'), @('<instance>', '<istanza>'), @('[text]', '[testo]'))) {
     $s = $s.Replace($p[0], $p[1])
   }
   return $s
@@ -1359,8 +1375,24 @@ function H($cmd, $desc) {
   Write-Host ('{0,-34}' -f (Tr-Ph $cmd)) -NoNewline -ForegroundColor White
   Write-Host (' ' + (T $desc))
 }
+# Logo (same drawing as docs/logo.svg): terminal icon, "dev" in magenta, "host" in gray
+function Show-LogoRow($icon, $dev, $host2) {
+  if ($icon) { Write-Host $icon -NoNewline -ForegroundColor Magenta }
+  Write-Host ('  ' + $dev) -NoNewline -ForegroundColor Magenta
+  Write-Host (' ' + $host2) -ForegroundColor Gray
+}
+function Show-Logo {
+  Show-LogoRow '╭─────────╮' '     _              ' ' _                   _   '
+  Write-Host '│ ' -NoNewline -ForegroundColor Magenta; Write-Host '● ● ' -NoNewline -ForegroundColor DarkGray
+  Write-Host '●' -NoNewline -ForegroundColor Green; Write-Host '   │' -NoNewline -ForegroundColor Magenta
+  Show-LogoRow '' '  __| |  ___ __   __' '| |__    ___   ___  | |_ '
+  Show-LogoRow '├─────────┤' ' / _` | / _ \\ \ / /' '| ''_ \  / _ \ / __| | __|'
+  Show-LogoRow '│ ❯ ▁▁    │' '| (_| ||  __/ \ V / ' '| | | || (_) |\__ \ | |_ '
+  Show-LogoRow '╰─────────╯' ' \__,_| \___|  \_/  ' '|_| |_| \___/ |___/  \__|'
+}
 function Cmd-Help {
-  Write-Host 'devhost' -ForegroundColor Cyan -NoNewline; Write-Host " $DevhostVersion" -ForegroundColor DarkGray -NoNewline
+  Show-Logo
+  Write-Host (T 'version {0}' $DevhostVersion) -ForegroundColor DarkGray -NoNewline
   Write-Host ' — Apache + PHP (Scoop) + mkcert + MySQL + Mailpit, Windows'
   Write-Host ''
   Write-Section Green 'Services'
@@ -1373,7 +1405,7 @@ function Cmd-Help {
   H 'autostart [on|off]' 'start at sign-in (no argument: status)'
   Write-Host ''
   Write-Section Blue 'Sites'
-  H 'list' 'list of the sites'
+  H 'list [text]' 'list of the sites, or only those that contain the text'
   H 'info <domain>' 'site details'
   H 'add <domain> --root <dir>' 'create a site with an SSL certificate'
   Write-Note 'options: --php X.Y  --db instance  --alias a,b  --project dir  --no-ssl'
@@ -1669,6 +1701,9 @@ $I18nIt['Ctrl-C closes the tunnel: devhost restores the Apache configuration by 
 $I18nIt['Press Enter to start ngrok'] = 'Premi Invio per avviare ngrok'
 $I18nIt['(Ctrl-C to cancel)…'] = '(Ctrl-C per annullare)…'
 $I18nIt['Sites ({0})'] = 'Siti ({0})'
+$I18nIt['version {0}'] = 'versione {0}'
+$I18nIt['Sites matching "{0}" ({1})'] = 'Siti che contengono "{0}" ({1})'
+$I18nIt['No site matches "{0}"'] = 'Nessun sito contiene "{0}"'
 $I18nIt['DOMAIN'] = 'DOMINIO'
 $I18nIt['STATE'] = 'STATO'
 $I18nIt['running'] = 'attivo'
@@ -1774,7 +1809,7 @@ $I18nIt['restart'] = 'riavvia'
 $I18nIt['status of the services'] = 'stato dei servizi'
 $I18nIt['RAM used by each service'] = 'RAM usata da ogni servizio'
 $I18nIt['start at boot (no argument: status)'] = 'avvio automatico all''accensione (senza argomenti: stato)'
-$I18nIt['list of the sites'] = 'elenco dei siti'
+$I18nIt['list of the sites, or only those that contain the text'] = 'elenco dei siti, o solo quelli che contengono il testo'
 $I18nIt['site details'] = 'dettagli del sito'
 $I18nIt['create a site with an SSL certificate'] = 'crea un sito con certificato SSL'
 $I18nIt['remove the site (files and databases stay)'] = 'rimuove il sito (file e database restano)'
@@ -1887,7 +1922,7 @@ switch ($cmd) {
     switch ($cmd) {
       'add'        { Cmd-Add $Rest }
       { $_ -in @('remove', 'rm') } { Cmd-Remove $Rest }
-      { $_ -in @('list', 'ls') }   { Cmd-List }
+      { $_ -in @('list', 'ls') }   { Cmd-List $Rest }
       'info'       { Cmd-Info $Rest }
       'edit'       { Cmd-Edit $Rest }
       'open'       { if (-not $Rest.Count) { Stop-Devhost 'Usage: devhost {0} <domain>' 'open' }; $s = Get-Site $Rest[0]; Start-Process ("$(if ($s.Ssl) {'https'} else {'http'})://$($s.Domain)/") }

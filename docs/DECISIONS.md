@@ -49,6 +49,7 @@ For complex parts it uses the system python3, as in `import-mamp`.
 | Homebrew PHP 5.6, 7.1, 7.3 do not start | `libjpeg.9` is missing | not fixed: use 7.2 or 7.4 |
 | Homebrew core php@8.3 pointed to 8.4 | core formula | use `shivammathur/php/php@8.3` |
 | `[service]` not translated in the Italian help | in `${s//[service]/…}` the brackets are a glob pattern | escape them: `${s//\[service\]/…}` |
+| `list <text>`: `syntax error: unexpected end of file` in a command substitution | bash 3.2 cannot parse a `case` (its `)` patterns) inside `$( )` | move the `case` into a function (`site_matches`) |
 
 ## PowerShell 5.1 pitfalls already handled
 
