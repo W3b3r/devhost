@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.svg" alt="devhost" width="320">
+</p>
+
 # devhost
 
 A local PHP development environment for **macOS** and **Windows**, built as a lightweight replacement for MAMP PRO.
