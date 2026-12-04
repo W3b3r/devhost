@@ -1,0 +1,13 @@
+# Configurazioni locali, certificati e credenziali: non appartengono al repository
+.devhost/
+*.cnf
+*.pem
+*.key
+*.log
+
+# macOS / Windows
+.DS_Store
+Thumbs.db
+
+# Claude Code: impostazioni personali
+.claude/settings.local.json
