@@ -3,7 +3,7 @@
 A local PHP development environment (MAMP PRO replacement): Apache, multiple PHP versions with the version chosen per site, mkcert certificates, MySQL, Mailpit, ngrok. Two independent scripts with the same commands:
 
 - `macos/devhost`: Bash, must run with macOS's `/bin/bash` **3.2**. **In daily use.**
-- `windows/devhost.ps1`: PowerShell **5.1** and 7. Not yet tested on Windows.
+- `windows/devhost.ps1`: PowerShell **5.1** and 7. Tested on Windows 11 (see `windows/README.md` for what is not tested yet).
 
 Before changing anything read:
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it works;
@@ -30,10 +30,11 @@ Before changing anything read:
    - save `devhost.ps1` as **UTF-8 with BOM and CRLF**;
    - no `"` inside arguments to external programs;
    - wrap results that must stay arrays in `@()`;
-   - `"${var}:"`, not `"$var:"`.
+   - `"${var}:"`, not `"$var:"`;
+   - no function named like a built-in alias (`H`, `rd`, `sc`…): the alias wins. Check with `Get-Alias <name>`.
 5. **Keep the help up to date.**
    - macOS: `cmd_help` with `section`/`hcmd`;
-   - Windows: `Cmd-Help` with `Write-Section`/`H`;
+   - Windows: `Cmd-Help` with `Write-Section`/`Help-Row`;
    - also update the command table in `README.md`.
 6. **Don't touch user data:**
    - no writes outside devhost's block in `/etc/hosts`;

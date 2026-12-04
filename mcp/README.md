@@ -71,6 +71,7 @@ Install Python with `scoop install python` if it is missing. Windows asks for ad
 | `service` | start, stop or restart services | change |
 | `rebuild` | regenerate the configuration | change |
 | `ssl_renew` | new certificate for a site | change |
+| `set_site_db` | MySQL instance of one or more sites | change |
 | `db_create` | create a database | change |
 | `db_import` | import a `.sql` / `.sql.gz` dump | change |
 | `db_export` | export a database to `.sql.gz` | change |

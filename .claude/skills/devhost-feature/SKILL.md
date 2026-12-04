@@ -19,7 +19,7 @@ description: Add or change a devhost command or option on macOS and Windows whil
 | New site field | `load_site` (reset) + `cmd_add` + `gen_vhost` | `Get-Site` (default) + `Cmd-Add` + `Write-Vhost` |
 | New command | `cmd_<name>` function + line in `main`'s `case` | `Cmd-<Name>` function + line in the final `switch ($cmd)` |
 | Subcommand | `case` inside the group's `cmd_*` | `switch` inside the group's `Cmd-*` |
-| Help | `cmd_help`, in the right section, with `hcmd` | `Cmd-Help`, with `H` |
+| Help | `cmd_help`, in the right section, with `hcmd` | `Cmd-Help`, with `Help-Row` |
 | Status or diagnostics | `cmd_status`, `cmd_doctor` | `Cmd-Status`, `Cmd-Doctor` |
 
 If the feature changes the generated configuration, the command must end with `apply_changes` / `Apply-Changes`.

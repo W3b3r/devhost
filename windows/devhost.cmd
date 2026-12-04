@@ -1,3 +1,3 @@
 @echo off
-rem Lanciatore: permette di scrivere "devhost ..." da cmd e PowerShell
+rem Launcher: lets you type "devhost ..." in cmd and PowerShell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0devhost.ps1" %*

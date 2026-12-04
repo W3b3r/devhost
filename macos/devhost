@@ -8,7 +8,7 @@
 
 set -u
 
-DEVHOST_VERSION="0.3.0"
+DEVHOST_VERSION="0.3.5"
 DEVHOST_HOME="${DEVHOST_HOME:-$HOME/.devhost}"
 BREW_PREFIX="${BREW_PREFIX:-/opt/homebrew}"
 HTTPD_BIN="$BREW_PREFIX/opt/httpd/bin/httpd"
@@ -131,7 +131,9 @@ all_sites() {
   local f
   for f in "$SITES_DIR"/*.conf; do
     [ -f "$f" ] || continue
-    f="${f##*/}"; printf '%s\n' "${f%.conf}"
+    f="${f##*/}"; f="${f%.conf}"
+    # only files named <domain>.conf: "copy of x.conf" is not a site
+    if valid_domain "$f"; then printf '%s\n' "$f"; fi
   done
 }
 
@@ -632,6 +634,22 @@ cmd_db() {
     esac
   done
   name="${args[0]:-}"; file="${args[1]:-}"
+  # db use <domain> [domain...] --on <instance>: only the site files change
+  if [ "$sub" = use ]; then
+    [ ${#args[@]} -gt 0 ] && [ -n "$on" ] || die 'Usage: devhost db use <domain> [domain...] --on <instance>'
+    db_check_instance "$on"
+    # domains separated by spaces or commas
+    local d domains
+    domains="$(printf '%s ' "${args[@]}" | tr ',' ' ')"
+    for d in $domains; do [ -f "$(site_file "$d")" ] || die 'Site not found: %s' "$d"; done
+    for d in $domains; do
+      set_kv "$(site_file "$d")" DB "$on"
+      ok '%s: database %s (port %s)' "$d" "$on" "$(db_var "$on" PORT)"
+    done
+    rebuild
+    hnote 'devhost only records the instance: the connection (host 127.0.0.1, port %s) is set in the project configuration (.env, wp-config.php…)' "$(db_var "$on" PORT)"
+    return 0
+  fi
   on="${on:-$DEFAULT_DB}"; db_check_instance "$on"
   local mysql; mysql="$(db_bin "$on" mysql)"
   # shellcheck disable=SC2046
@@ -685,7 +703,8 @@ cmd_db() {
       printf '  %-28s %s\n' "$(tr_ph 'export <name> [file]')" "$(msg 'export (default name-date.sql.gz)')"
       printf '  %-28s %s\n' "$(tr_ph 'shell [name]')" "$(msg 'open the mysql client')"
       printf '  %-28s %s\n' "login" "$(msg 'save user and password (verified) for the instance')"
-      printf '  %-28s %s\n' "logout" "$(msg 'remove the saved credentials')" ;;
+      printf '  %-28s %s\n' "logout" "$(msg 'remove the saved credentials')"
+      printf '  %-28s %s\n' "$(tr_ph 'use <domain> --on <instance>')" "$(msg 'database instance of a site (several domains allowed)')" ;;
   esac
 }
 
@@ -1780,6 +1799,7 @@ cmd_help() {
   hcmd "db shell [name]"         "open the mysql client"
   hcmd "db login"                "save the credentials (no more passwords)"
   hcmd "db logout"               "remove the saved credentials"
+  hcmd "db use <domain> --on <instance>" "database instance of a site (several domains allowed)"
   hnote 'all accept --on <instance> (default: %s)' "$DEFAULT_DB"
   echo
   section "$C_ORG" "Sharing (ngrok)"
@@ -2238,6 +2258,19 @@ _it() {
     "start at sign-in (no argument: status)") _T="avvio automatico all'accesso (senza argomenti: stato)" ;;
     "install a PHP version with Scoop") _T="installa una versione PHP con Scoop" ;;
     "align the Windows hosts file with the sites") _T="riallinea il file hosts di Windows ai siti" ;;
+    "%s") _T="%s" ;;
+    "Database instance %s added: MAMP MySQL on port %s (%s)") _T="Istanza database %s aggiunta: MySQL di MAMP sulla porta %s (%s)" ;;
+    "Dry run, nothing changed: %s to import, %s skipped. Each site keeps its MAMP PHP version and uses database %s.") _T="Prova senza modifiche: %s da importare, %s saltati. Ogni sito mantiene la sua versione PHP di MAMP e usa il database %s." ;;
+    "The database instance %s will be added: MAMP MySQL on port %s") _T="Verrà aggiunta l'istanza database %s: MySQL di MAMP sulla porta %s" ;;
+    "To import for real: %s") _T="Per importare davvero: %s" ;;
+    "MAMP PRO Apache is running on the same ports: stop it in MAMP PRO before devhost start (MAMP MySQL can stay on)") _T="L'Apache di MAMP PRO è acceso sulle stesse porte: fermalo da MAMP PRO prima di devhost start (il MySQL di MAMP può restare acceso)" ;;
+    "Cannot read the MAMP PRO database %s: %s") _T="Impossibile leggere il database di MAMP PRO %s: %s" ;;
+    "After installing them, run devhost import-mamp again: it adds only the missing sites.") _T="Dopo averle installate, rilancia devhost import-mamp: aggiunge solo i siti mancanti." ;;
+    "options: --php X.Y  --db instance  --only a.local,b.local (default: PHP of each MAMP host, MAMP MySQL)") _T="opzioni: --php X.Y  --db istanza  --only a.local,b.local (default: il PHP di ogni host MAMP, il MySQL di MAMP)" ;;
+    "Usage: devhost db use <domain> [domain...] --on <instance>") _T="Uso: devhost db use <dominio> [dominio...] --on <istanza>" ;;
+    "%s: database %s (port %s)") _T="%s: database %s (porta %s)" ;;
+    "devhost only records the instance: the connection (host 127.0.0.1, port %s) is set in the project configuration (.env, wp-config.php…)") _T="devhost registra solo l'istanza: la connessione (host 127.0.0.1, porta %s) si imposta nella configurazione del progetto (.env, wp-config.php…)" ;;
+    "database instance of a site (several domains allowed)") _T="istanza database di un sito (anche più domini)" ;;
   esac
 }
 # <<< i18n catalog <<<

@@ -3,7 +3,7 @@
 The PowerShell version of devhost: Apache, multiple PHP versions, mkcert certificates for `.local` domains, MySQL, Mailpit and ngrok.
 The commands are the same as in the macOS version.
 
-> **Status:** the script has not been tested on Windows yet. The first round of testing is meant to find the bugs.
+> **Status:** tested on Windows 11 with Windows PowerShell 5.1, Scoop's Apache 2.4 and PHP 7.4, 8.1 and 8.3: sites over HTTP and HTTPS, PHP versions per site, error levels, Mailpit, logs, hosts file, import from MAMP PRO and the MCP server. Not tested yet: `db` commands, `share`, `autostart`, Xdebug.
 
 ## Requirements
 
@@ -63,7 +63,8 @@ Sources:
 | LaunchDaemon | Scheduled Task at logon |
 | `sendmail_path` to Mailpit | `SMTP=127.0.0.1` and `smtp_port=1025` in php.ini |
 | per-site error level via `PHP_VALUE` | `.user.ini` file in the site root |
-| `import-mamp`, `php suggest` | not available |
+| `import-mamp` reads `settings6.plist` | `import-mamp` reads MAMP PRO's SQLite database and keeps each host's PHP version |
+| `php suggest` | not available |
 
 PHP ports are computed as: base + major·100 + minor·10 + n. For example PHP 8.3 uses ports 9830, 9831 and 9832.
 
@@ -88,6 +89,8 @@ Scoop's Apache is the Apache Lounge build, which needs the Visual C++ Redistribu
 ```powershell
 scoop install extras/vcredist2022
 ```
+
+If `scoop install apache` fails with `(401)` on a fossies.org address, the mirror used by the Scoop manifest is refusing the download. Download the same zip from Apache Lounge and put it in Scoop's cache: Scoop then checks its hash and installs it as usual. The [Apache Lounge download page](https://www.apachelounge.com/download/) has the file named in the error.
 
 ### 2. devhost
 
@@ -128,7 +131,32 @@ You can find the service name with `Get-Service *mysql*`. Then save the credenti
 devhost db login --on mysql84
 ```
 
-### 4. First site
+### 4. Moving from MAMP PRO
+
+`devhost import-mamp` reads the hosts from MAMP PRO's database (`%APPDATA%\Appsolute\MAMPPRO\userdb\mamp.db`, read-only) and creates one devhost site for each:
+
+- the domain, the folder and the aliases stay the same;
+- each site keeps the PHP version it had in MAMP (`--php X.Y` uses one version for all);
+- every site gets an mkcert certificate;
+- the sites use a new `mamp` database instance: MAMP's MySQL (`C:\MAMP\bin\mysql\bin`, MAMP's port, service `MAMPPRO-MySQL`), where the databases already are. `--db <instance>` uses another one.
+
+The database is read with the SQLite included in Windows (`winsqlite3.dll`): nothing else is needed.
+
+```powershell
+devhost import-mamp --dry-run          # what it would import, with the PHP version of each site
+devhost php install 7.4                # the versions the dry run says are missing
+devhost import-mamp
+```
+
+Then stop Apache from MAMP PRO (MAMP's MySQL can stay on) and start devhost:
+
+```powershell
+devhost start
+```
+
+Sites already in devhost are skipped, so the command can be run again after installing a missing PHP version. `--only a.local,b.local` imports only some sites.
+
+### 5. First site
 
 ```powershell
 devhost add shop.local --root C:\projects\shop\pub --php 8.3

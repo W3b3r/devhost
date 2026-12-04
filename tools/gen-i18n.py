@@ -63,7 +63,7 @@ def ps_strings(src):
             out.append(m.group(1).replace("''", "'"))
     for m in re.finditer(r"Write-Section \w+ '((?:[^']|'')*)'", src):
         out.append(m.group(1).replace("''", "'"))
-    for m in re.finditer(r"(?m)^\s*H '(?:[^']|'')*' +'((?:[^']|'')*)'", src):
+    for m in re.finditer(r"(?m)^\s*Help-Row '(?:[^']|'')*' +'((?:[^']|'')*)'", src):
         out.append(m.group(1).replace("''", "'"))
     return out
 
@@ -137,7 +137,8 @@ def write_bash(pairs):
     if new == text:
         return False
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(BASH))
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
+    # newline="\n": on Windows Python would write CRLF, which bash cannot read
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
         f.write(new)
     if subprocess.call(["bash", "-n", tmp]) != 0:
         os.unlink(tmp)

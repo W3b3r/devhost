@@ -62,11 +62,11 @@ devhost help                                         # all commands
 | Debugging and errors | `php xdebug`, `php level` |
 | Email | `mail`, `mail --url` |
 | SSL / DNS | `ssl setup`, `ssl <domain>`, `ssl renew-all`, `hosts sync` |
-| Database | `db list`, `create`, `drop`, `import`, `export`, `shell`, `login`, `logout` |
+| Database | `db list`, `create`, `drop`, `import`, `export`, `shell`, `login`, `logout`, `use` |
 | Sharing | `share`, `share <domain>`, `share stop`, `share url` |
 | Logs | `logs [-n N] [-f]`, `logs size`, `logs clear` |
 | AI assistants | `mcp`, `mcp setup` |
-| Maintenance | `doctor`, `rebuild`, `init`, `import-mamp`¹, `version` |
+| Maintenance | `doctor`, `rebuild`, `init`, `import-mamp`, `version` |
 
 ¹ macOS only · ² Windows only
 

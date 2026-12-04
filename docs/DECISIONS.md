@@ -31,6 +31,10 @@ For complex parts it uses the system python3, as in `import-mamp`.
 
 **MCP on Windows: the client starts Python directly.** A native program started by `powershell.exe -File` may get its stdout re-encoded or buffered by PowerShell 5.1, which breaks the JSON-RPC stream. `devhost mcp setup` therefore configures the client to start `python devhost_mcp.py`; the server itself calls `devhost.ps1` only for single commands, where the output is read at the end.
 
+**MAMP PRO import on Windows with `winsqlite3.dll`.** MAMP PRO for Windows keeps its hosts in SQLite, and the per-host PHP version is only there (its generated `httpd.conf` loads one PHP for everything). Windows PowerShell has no SQLite client, but Windows 10/11 include `winsqlite3.dll`: a short C# class compiled with `Add-Type` reads the database read-only, so someone leaving MAMP does not need Python.
+
+**Windows import keeps the PHP version of each host.** The data is in the database and the user is moving whole projects: forcing one version would break the older ones. `--php` still forces one, as on macOS. The `mamp` database instance is added because the sites' databases live in MAMP's MySQL.
+
 **Password dialog when there is no terminal (macOS).** An AI assistant runs devhost without a terminal, so `sudo` cannot ask for the password. A `sudo` wrapper uses `SUDO_ASKPASS` with an `osascript` dialog in that case. The password goes from the dialog to sudo and never through devhost or the assistant.
 
 **Root-owned copy for autostart (macOS).** launchd runs the script as root: it must not run a file the user can edit.
@@ -50,6 +54,12 @@ For complex parts it uses the system python3, as in `import-mamp`.
 | Homebrew core php@8.3 pointed to 8.4 | core formula | use `shivammathur/php/php@8.3` |
 | `[service]` not translated in the Italian help | in `${s//[service]/…}` the brackets are a glob pattern | escape them: `${s//\[service\]/…}` |
 | `list <text>`: `syntax error: unexpected end of file` in a command substitution | bash 3.2 cannot parse a `case` (its `)` patterns) inside `$( )` | move the `case` into a function (`site_matches`) |
+| Windows: 500 on every PHP page, `AH01144: No protocol handler was valid` | Apache appends the file path to the `SetHandler` URL: `balancer://php83` + `C:/…` gives the balancer name `php83C:` | trailing slash: `proxy:balancer://php83/` |
+| Windows: "No input file specified" | mod_proxy_fcgi sends `SCRIPT_FILENAME` as `/C:/…` | `ProxyFCGISetEnvIf` removes the leading slash |
+| Windows: `help` prints `Get-History` errors | the alias `H` hides the function `H` | function renamed `Help-Row` |
+| Windows: `logs clear` clears nothing with Apache on | `WriteAllText` asks for exclusive write access; Apache keeps the logs open | open with `FileShare.ReadWrite` and `SetLength(0)` |
+| Windows: `--alias a,b` becomes `a b` | PowerShell turns an unquoted `a,b` into an array, and `[string]` joins it with spaces | arrays in `$args` are joined back with commas |
+| `macos/devhost` with CRLF after `gen-i18n.py` on Windows | Python writes `\r\n` in text mode on Windows | `newline="\n"` |
 
 ## PowerShell 5.1 pitfalls already handled
 
@@ -59,3 +69,6 @@ For complex parts it uses the system python3, as in `import-mamp`.
 - **An `if` used as an expression:** a one-element array becomes a scalar. Wrap it in `@( )`.
 - **`"$var:"` in a string:** it is a scope reference and fails. Use `"${var}:"`.
 - **Arguments:** no `param()` block, `$args` is used instead. Otherwise `--root` and `-f` would be parsed as script parameters.
+- **Unquoted arguments with a dot:** PowerShell 5.1 splits `-h127.0.0.1` at the first dot when it passes it to a program. Quote such arguments or use `--option=value`.
+- **Aliases beat functions:** a function named like a built-in alias (`H` → `Get-History`) is never called. Check new names with `Get-Alias`.
+- **`Write-Host` output in batch mode:** it goes to stream 6, so `6>$null` hides it (used by `import-mamp` around `New-DevhostSite`).

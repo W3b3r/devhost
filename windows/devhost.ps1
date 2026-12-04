@@ -21,13 +21,14 @@
 # are not taken by PowerShell as script parameters.
 $Command = 'help'
 if ($args.Count -gt 0) { $Command = [string]$args[0] }
-$Rest = @($args | Select-Object -Skip 1 | ForEach-Object { [string]$_ })
+# PowerShell turns an unquoted a,b into an array: join it back with commas (--alias a,b, --only a,b)
+$Rest = @($args | Select-Object -Skip 1 | ForEach-Object { if ($_ -is [array]) { $_ -join ',' } else { [string]$_ } })
 
 # 'Continue': in PowerShell 5.1, with 'Stop', stderr output of programs (httpd -t, mkcert, mysql)
 # becomes a terminating error. devhost handles the real errors itself.
 $ErrorActionPreference = 'Continue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
-$DevhostVersion = '0.3.0-win'
+$DevhostVersion = '0.3.5-win'
 
 # ------------------------------------------------------------------ paths
 $DevhostHome = if ($env:DEVHOST_HOME) { $env:DEVHOST_HOME } else { Join-Path $env:USERPROFILE '.devhost' }
@@ -154,7 +155,8 @@ function Get-Site($d) {
 function Save-Site($s) { [pscustomobject]$s | ConvertTo-Json -Depth 4 | Set-Content -Path (Site-File $s.Domain) -Encoding UTF8 }
 function Get-AllSites {
   if (-not (Test-Path $SitesDir)) { return @() }
-  return @(Get-ChildItem $SitesDir -Filter *.json | Sort-Object Name | ForEach-Object { $_.BaseName })
+  # only files named <domain>.json: a stray ".json" or "copy of x.json" is not a site
+  return @(Get-ChildItem $SitesDir -Filter *.json | Sort-Object Name | ForEach-Object { $_.BaseName } | Where-Object { Test-Domain $_ })
 }
 
 # ------------------------------------------------------------------ PHP
@@ -330,6 +332,8 @@ function Write-HttpdConf {
   $L.Add("Timeout $($Cfg.RequestTimeout)")
   $L.Add("ProxyTimeout $($Cfg.RequestTimeout)")
   $L.Add('ProxyFCGIBackendType GENERIC')
+  # mod_proxy_fcgi sends SCRIPT_FILENAME as /C:/path: php-cgi needs C:/path
+  $L.Add('ProxyFCGISetEnvIf "reqenv(''SCRIPT_FILENAME'') =~ m#^/([A-Za-z]:/.*)#" SCRIPT_FILENAME "$1"')
   $L.Add('ThreadsPerChild 150')
   $L.Add('AcceptFilter http none')
   $L.Add('AcceptFilter https none')
@@ -381,7 +385,8 @@ function Write-Vhost($domain) {
     '        CGIPassAuth On',
     '    </Directory>',
     '    <FilesMatch "\.php$">',
-    "        SetHandler `"proxy:balancer://php$(Php-Id $s.Php)`"",
+    # trailing slash: Apache appends the path (C:/...) to the handler URL
+    "        SetHandler `"proxy:balancer://php$(Php-Id $s.Php)/`"",
     '    </FilesMatch>',
     "    ErrorLog  `"$(To-Fwd (Join-Path $LogsDir "$domain-error.log"))`"",
     "    CustomLog `"$(To-Fwd (Join-Path $LogsDir "$domain-access.log"))`" combined"
@@ -615,29 +620,21 @@ function Parse-Opts($a) {
   return $o
 }
 
-function Cmd-Add($a) {
-  $o = Parse-Opts $a
-  if ($o._pos.Count -lt 1) { Stop-Devhost 'Usage: devhost add <domain> --root <path> [--php X.Y] [--db instance] [--alias a,b] [--project dir] [--no-ssl]' }
-  $domain = $o._pos[0]
-  if ($domain -notmatch '\.') { $domain = "$domain.$($Cfg.DefaultTld)" }
-  if (-not (Test-Domain $domain)) { Stop-Devhost 'Invalid domain: {0}' $domain }
-  if (Test-Path (Site-File $domain)) { Stop-Devhost 'Site {0} already exists (use devhost edit or devhost remove)' $domain }
-  if (-not $o.root) { Stop-Devhost 'Missing --root <public folder of the site>' }
-  if (-not (Test-Path $o.root -PathType Container)) { Stop-Devhost 'Folder not found: {0}' $o.root }
-  $root = (Resolve-Path $o.root).Path
-  $php = if ($o.php) { $o.php } else { $Cfg.DefaultPhp }
-  $db = if ($o.db) { $o.db } else { $Cfg.DefaultDb }
-  $aliases = @()
-  if ($o.alias) { $aliases = @($o.alias -split ',' | Where-Object { $_ }) }
-  foreach ($al in $aliases) { if (-not (Test-Domain $al) -or $al -match '^[\d.]+$') { Stop-Devhost 'Invalid alias: {0} (did you mean --php {1}?)' $al $al } }
-  $project = $o.project
+# Creates a site: config file, certificate, .php-version. The PHP version must already be checked.
+# Returns '' or an error message (it does not stop the script, so import-mamp can go on).
+# It does not apply the changes: the caller runs Apply-Changes.
+function New-DevhostSite($domain, $rootDir, $php, $db, $aliases, $project, $ssl) {
+  if (-not (Test-Domain $domain)) { return (T 'Invalid domain: {0}' $domain) }
+  if (Test-Path (Site-File $domain)) { return (T 'Site {0} already exists (use devhost edit or devhost remove)' $domain) }
+  if (-not (Test-Path -LiteralPath $rootDir -PathType Container)) { return (T 'Folder not found: {0}' $rootDir) }
+  $root = (Resolve-Path -LiteralPath $rootDir).Path
+  foreach ($al in $aliases) { if (-not (Test-Domain $al) -or $al -match '^[\d.]+$') { return (T 'Invalid alias: {0} (did you mean --php {1}?)' $al $al) } }
   if (-not $project) {
     $leaf = Split-Path $root -Leaf
     $project = if ($leaf -in @('pub', 'public', 'web', 'htdocs', 'public_html', 'www')) { Split-Path $root -Parent } else { $root }
   }
-  if (-not (Test-PhpUsable $php)) { exit 1 }
-  $s = [ordered]@{ Domain = $domain; Aliases = $aliases; Root = $root; ProjectDir = $project; Php = $php; Db = $db
-                   Ssl = (-not $o.ContainsKey('no-ssl')); Enabled = $true; PhpLevel = ''; ExtraApache = '' }
+  $s = [ordered]@{ Domain = $domain; Aliases = @($aliases | Where-Object { $_ }); Root = $root; ProjectDir = $project; Php = $php; Db = $db
+                   Ssl = [bool]$ssl; Enabled = $true; PhpLevel = ''; ExtraApache = '' }
   Save-Site $s
   Write-Ok 'Site {0} created (PHP {1})' $domain $php
   if ($s.Ssl) { New-SiteCert $domain }
@@ -645,8 +642,24 @@ function Cmd-Add($a) {
     $pv = Join-Path $project '.php-version'
     Set-Content -Path $pv -Value $php -Encoding ASCII; Write-Ok 'Wrote {0}' $pv
   }
+  return ''
+}
+
+function Cmd-Add($a) {
+  $o = Parse-Opts $a
+  if ($o._pos.Count -lt 1) { Stop-Devhost 'Usage: devhost add <domain> --root <path> [--php X.Y] [--db instance] [--alias a,b] [--project dir] [--no-ssl]' }
+  $domain = $o._pos[0]
+  if ($domain -notmatch '\.') { $domain = "$domain.$($Cfg.DefaultTld)" }
+  if (-not $o.root) { Stop-Devhost 'Missing --root <public folder of the site>' }
+  $php = if ($o.php) { $o.php } else { $Cfg.DefaultPhp }
+  $db = if ($o.db) { $o.db } else { $Cfg.DefaultDb }
+  $aliases = @()
+  if ($o.alias) { $aliases = @($o.alias -split ',' | Where-Object { $_ }) }
+  if (-not (Test-PhpUsable $php)) { exit 1 }
+  $e = New-DevhostSite $domain $o.root $php $db $aliases $o.project (-not $o.ContainsKey('no-ssl'))
+  if ($e) { Stop-Devhost '{0}' $e }
   Apply-Changes
-  $url = if ($s.Ssl) { "https://$domain" } else { "http://$domain" }
+  $url = if ((Get-Site $domain).Ssl) { "https://$domain" } else { "http://$domain" }
   Write-Host "  → $url/"
 }
 
@@ -725,6 +738,196 @@ function Cmd-Toggle($what, $a) {
   $s = Get-Site $a[0]; $s.Enabled = ($what -eq 'enable'); Save-Site $s
   if ($s.Enabled) { Write-Ok 'Site {0} enabled' $s.Domain } else { Write-Ok 'Site {0} disabled' $s.Domain }
   Apply-Changes
+}
+
+# ------------------------------------------------------------------ MAMP PRO import
+# MAMP PRO for Windows keeps its hosts in a SQLite database. Windows 10/11 include SQLite
+# (winsqlite3.dll): a small C# class reads it, read-only, without installing anything.
+$MampDb = if ($env:MAMP_DB) { $env:MAMP_DB } else { Join-Path $env:APPDATA 'Appsolute\MAMPPRO\userdb\mamp.db' }
+function Invoke-SqliteQuery($file, $sql) {
+  if (-not ('DevhostSqlite' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class DevhostSqlite {
+  [DllImport("winsqlite3.dll")] static extern int sqlite3_open_v2(byte[] file, out IntPtr db, int flags, IntPtr vfs);
+  [DllImport("winsqlite3.dll", CharSet = CharSet.Unicode)] static extern int sqlite3_prepare16_v2(IntPtr db, string sql, int n, out IntPtr stmt, IntPtr tail);
+  [DllImport("winsqlite3.dll")] static extern int sqlite3_step(IntPtr stmt);
+  [DllImport("winsqlite3.dll")] static extern int sqlite3_column_count(IntPtr stmt);
+  [DllImport("winsqlite3.dll")] static extern IntPtr sqlite3_column_text16(IntPtr stmt, int col);
+  [DllImport("winsqlite3.dll")] static extern int sqlite3_finalize(IntPtr stmt);
+  [DllImport("winsqlite3.dll")] static extern int sqlite3_close(IntPtr db);
+  [DllImport("winsqlite3.dll")] static extern IntPtr sqlite3_errmsg16(IntPtr db);
+  // every value as text; flags 1 = SQLITE_OPEN_READONLY
+  public static List<string[]> Query(string file, string sql) {
+    IntPtr db, stmt;
+    if (sqlite3_open_v2(Encoding.UTF8.GetBytes(file + "\0"), out db, 1, IntPtr.Zero) != 0) {
+      string e = Marshal.PtrToStringUni(sqlite3_errmsg16(db)); sqlite3_close(db); throw new Exception(e);
+    }
+    try {
+      if (sqlite3_prepare16_v2(db, sql, -1, out stmt, IntPtr.Zero) != 0) throw new Exception(Marshal.PtrToStringUni(sqlite3_errmsg16(db)));
+      var rows = new List<string[]>();
+      int n = sqlite3_column_count(stmt);
+      while (sqlite3_step(stmt) == 100) {
+        var r = new string[n];
+        for (int i = 0; i < n; i++) { IntPtr p = sqlite3_column_text16(stmt, i); r[i] = p == IntPtr.Zero ? "" : Marshal.PtrToStringUni(p); }
+        rows.Add(r);
+      }
+      sqlite3_finalize(stmt);
+      return rows;
+    } finally { sqlite3_close(db); }
+  }
+}
+'@
+  }
+  # the comma keeps the list as one object (PowerShell would unroll it)
+  try { return ,([DevhostSqlite]::Query($file, $sql)) }
+  catch { $ie = $_.Exception.InnerException; if ($ie) { throw $ie.Message } else { throw } }
+}
+# X.Y from a full version (8.3.36 -> 8.3)
+function Php-Short($v) { if ([string]$v -match '^(\d+)\.(\d+)') { return "$($matches[1]).$($matches[2])" } else { return '' } }
+
+# MAMP PRO hosts and settings: @{ Php; MysqlPort; Hosts = @(@{ Name; Root; Aliases; Php }) }
+function Read-MampDb {
+  if (-not (Test-Path -LiteralPath $MampDb)) { Stop-Devhost 'MAMP PRO configuration not found: {0}' $MampDb }
+  $r = @{ Php = ''; MysqlPort = 3306; Hosts = @() }
+  try {
+    foreach ($row in (Invoke-SqliteQuery $MampDb 'SELECT phpversion, mysqlport FROM AppSettings LIMIT 1')) {
+      $r.Php = Php-Short $row[0]
+      if ($row[1] -match '^\d+$') { $r.MysqlPort = [int]$row[1] }
+    }
+  } catch { }
+  $aliases = @{}
+  try {
+    foreach ($row in (Invoke-SqliteQuery $MampDb 'SELECT COALESCE(VirtualHosts_id, hostid), serveralias FROM VirtualHostServerAlias')) {
+      if (-not $row[1]) { continue }
+      if (-not $aliases.ContainsKey($row[0])) { $aliases[$row[0]] = @() }
+      $aliases[$row[0]] += $row[1].Trim().ToLower()
+    }
+  } catch { }
+  try { $rows = Invoke-SqliteQuery $MampDb 'SELECT id, servername, documentroot, phpversion FROM VirtualHosts ORDER BY servername' }
+  catch {
+    # older databases without a PHP version per host
+    try { $rows = Invoke-SqliteQuery $MampDb 'SELECT id, servername, documentroot, NULL FROM VirtualHosts ORDER BY servername' }
+    catch { Stop-Devhost 'Cannot read the MAMP PRO database {0}: {1}' $MampDb $_.Exception.Message }
+  }
+  foreach ($row in $rows) {
+    # not "$al = if …": an if used as an expression turns @() into $null
+    $al = @()
+    if ($aliases.ContainsKey($row[0])) { $al = @($aliases[$row[0]]) }
+    $r.Hosts += ,@{ Name = $row[1].Trim().ToLower(); Root = $row[2].Trim(); Aliases = $al; Php = (Php-Short $row[3]) }
+  }
+  return $r
+}
+# bin folder of MAMP's MySQL, from its Windows service (or the default install folder)
+function Mamp-MysqlBin {
+  $svc = Get-CimInstance Win32_Service -Filter "Name='MAMPPRO-MySQL'" -ErrorAction SilentlyContinue
+  if ($svc -and ($svc.PathName -match '^"?(.*?)\\mysqld\.exe')) { if (Test-Path (Join-Path $matches[1] 'mysql.exe')) { return $matches[1] } }
+  $d = 'C:\MAMP\bin\mysql\bin'
+  if (Test-Path (Join-Path $d 'mysql.exe')) { return $d }
+  return ''
+}
+
+# import-mamp [--dry-run] [--php X.Y] [--db instance] [--only a.local,b.local]
+# Each site keeps its MAMP PHP version unless --php is given. Without --db, the sites use
+# the "mamp" instance (MAMP's MySQL, added to config.json), where their databases are.
+function Cmd-ImportMamp($a) {
+  $usage = 'Usage: devhost import-mamp [--dry-run] [--php X.Y] [--db instance] [--only a.local,b.local]'
+  $o = Parse-Opts $a
+  if ($o._pos.Count) { Stop-Devhost $usage }
+  foreach ($k in @($o.Keys)) { if ($k -notin @('_pos', 'dry-run', 'n', 'php', 'db', 'only')) { Stop-Devhost $usage } }
+  foreach ($k in @('php', 'db', 'only')) { if ($o.ContainsKey($k) -and ($o[$k] -is [bool])) { Stop-Devhost $usage } }
+  $dry = ($o.ContainsKey('dry-run') -or $o.ContainsKey('n'))
+  if ($o.php -and -not (Test-PhpVer $o.php)) { Stop-Devhost 'Invalid PHP version: {0} (format X.Y)' $o.php }
+  $only = @()
+  if ($o.only) { $only = @($o.only.ToLower() -split ',' | Where-Object { $_ }) }
+
+  $m = Read-MampDb
+  $defPhp = if ($m.Php) { $m.Php } else { $Cfg.DefaultPhp }
+
+  # database instance
+  $newDb = $null
+  if ($o.db) { $db = $o.db; Db-Inst $db | Out-Null }
+  elseif ($Cfg.Db.Contains('mamp')) { $db = 'mamp' }
+  else {
+    $bin = Mamp-MysqlBin
+    if ($bin) { $db = 'mamp'; $newDb = [ordered]@{ Port = $m.MysqlPort; Bin = $bin; Service = 'MAMPPRO-MySQL' } }
+    else { $db = $Cfg.DefaultDb }
+  }
+
+  if (-not $dry) { Get-Mkcert | Out-Null }
+  $usable = @{}; $missing = @()
+  $n = @{ new = 0; skip = 0; err = 0 }
+  $wSkip = T 'skipped'; $wImport = T 'import'; $wImported = T 'imported'; $wError = T 'error'
+  Write-Dim ('{0,-34} {1,-10} {2,-5} {3}' -f (T 'SITE'), (T 'RESULT'), 'PHP', (T 'DETAILS'))
+  foreach ($h in $m.Hosts) {
+    $name = $h.Name
+    if (-not $name) { continue }
+    if ($only.Count -and ($only -notcontains $name)) { continue }
+    $php = if ($o.php) { $o.php } elseif ($h.Php) { $h.Php } else { $defPhp }
+    $status = ''
+    if (($name -eq 'localhost') -or ($name -like 'localhost.*')) { $status = T 'MAMP default host' }
+    elseif (-not (Test-Domain $name)) { $status = T 'invalid name' }
+    elseif (Test-Path (Site-File $name)) { $status = T 'already in devhost' }
+    elseif ((-not $h.Root) -or ($h.Root -like '*MISSING_DOCUMENT_ROOT*') -or -not (Test-Path -LiteralPath $h.Root -PathType Container)) {
+      $status = T 'missing folder: {0}' ($h.Root -replace [regex]::Escape($env:USERPROFILE), '~')
+    }
+    if ($status) {
+      Write-Host ('{0,-34} {1,-10} {2,-5} {3}' -f $name, $wSkip, $php, $status) -ForegroundColor DarkGray
+      $n.skip++; continue
+    }
+    if (-not $usable.ContainsKey($php)) { $usable[$php] = (Test-PhpUsable $php -Quiet) }
+    $note = $h.Root -replace [regex]::Escape($env:USERPROFILE), '~'
+    $warn = if ($name -notlike '*.local') { T '(not a .local domain: locally it replaces the real one)' } else { '' }
+    if (-not $usable[$php]) {
+      if ($missing -notcontains $php) { $missing += $php }
+      $warn = (T 'PHP {0} is not installed: devhost php install {1}' $php $php)
+    }
+    if ($dry) {
+      $word = $wImport; $color = 'Green'
+    } elseif (-not $usable[$php]) {
+      $word = $wError; $color = 'Red'; $n.err++
+    } else {
+      $e = New-DevhostSite $name $h.Root $php $db $h.Aliases $null $true 6>$null
+      if ($e) { $word = $wError; $color = 'Red'; $warn = $e; $n.err++ } else { $word = $wImported; $color = 'Green' }
+    }
+    if ($word -ne $wError) { $n.new++ }
+    Write-Host ('{0,-34} ' -f $name) -NoNewline
+    Write-Host ('{0,-10} ' -f $word) -NoNewline -ForegroundColor $color
+    Write-Host ('{0,-5} ' -f $php) -NoNewline -ForegroundColor Blue
+    Write-Host $note -NoNewline
+    if ($warn) { Write-Host "  $warn" -ForegroundColor Yellow } else { Write-Host '' }
+  }
+  Write-Host ''
+  if ($dry) {
+    if ($o.php) { Write-Info 'Dry run, nothing changed: {0} to import, {1} skipped. All will use PHP {2} and database {3}.' $n.new $n.skip $o.php $db }
+    else { Write-Info 'Dry run, nothing changed: {0} to import, {1} skipped. Each site keeps its MAMP PHP version and uses database {2}.' $n.new $n.skip $db }
+    if ($newDb) { Write-Info 'The database instance {0} will be added: MAMP MySQL on port {1}' $db $newDb.Port }
+    foreach ($v in $missing) { Write-Warn2 'PHP {0} is not installed: devhost php install {1}' $v $v }
+    $cmd = 'devhost import-mamp'
+    if ($o.php) { $cmd += " --php $($o.php)" }
+    if ($o.db) { $cmd += " --db $($o.db)" }
+    if ($o.only) { $cmd += " --only $($o.only)" }
+    Write-Info 'To import for real: {0}' $cmd
+    return
+  }
+  Write-Ok 'Imported {0} sites, {1} skipped, {2} errors' $n.new $n.skip $n.err
+  if ($n.new -gt 0) {
+    if ($newDb) {
+      $Cfg.Db[$db] = $newDb; Save-Config $Cfg
+      Write-Ok 'Database instance {0} added: MAMP MySQL on port {1} ({2})' $db $newDb.Port $newDb.Bin
+    }
+    Apply-Changes
+  }
+  foreach ($v in $missing) { Write-Warn2 'PHP {0} is not installed: devhost php install {1}' $v $v }
+  if ($missing.Count) { Write-Note 'After installing them, run devhost import-mamp again: it adds only the missing sites.' }
+  $svc = Get-Service 'MAMPPRO-Apache' -ErrorAction SilentlyContinue
+  $busy = Get-NetTCPConnection -LocalPort @($Cfg.HttpPort, $Cfg.HttpsPort) -State Listen -ErrorAction SilentlyContinue
+  if ($svc -and ($svc.Status -eq 'Running') -and $busy -and -not (Test-ApacheRunning)) {
+    Write-Warn2 'MAMP PRO Apache is running on the same ports: stop it in MAMP PRO before devhost start (MAMP MySQL can stay on)'
+  }
 }
 
 # ------------------------------------------------------------------ commands: php
@@ -904,7 +1107,7 @@ function Db-Args($name) {
   $i = Db-Inst $name; $cred = Join-Path $CredDir "$name.cnf"
   $a = @()
   if (Test-Path $cred) { $a += "--defaults-extra-file=$cred" } else { $a += @('-uroot', '-p') }
-  $a += @('-h127.0.0.1', "-P$($i.Port)")
+  $a += @('--host=127.0.0.1', "--port=$($i.Port)")
   return $a
 }
 function Start-DbService($name) {
@@ -927,6 +1130,19 @@ function Cmd-Db($a) {
   $sub = if ($o._pos.Count) { $o._pos[0] } else { '' }
   $name = if ($o._pos.Count -gt 1) { $o._pos[1] } else { '' }
   $file = if ($o._pos.Count -gt 2) { $o._pos[2] } else { '' }
+  # db use <domain> [domain…] --on <instance>: only the site files change, mysql is not needed
+  if ($sub -eq 'use') {
+    $usage = 'Usage: devhost db use <domain> [domain...] --on <instance>'
+    # domains separated by spaces or commas
+    $domains = @($o._pos | Select-Object -Skip 1 | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+    if ((-not $domains.Count) -or (-not $o.on) -or ($o.on -is [bool])) { Stop-Devhost $usage }
+    $i = Db-Inst $o.on
+    foreach ($d in $domains) { if (-not (Test-Path (Site-File $d))) { Stop-Devhost 'Site not found: {0}' $d } }
+    foreach ($d in $domains) { $s = Get-Site $d; $s.Db = $o.on; Save-Site $s; Write-Ok '{0}: database {1} (port {2})' $d $o.on $i.Port }
+    Invoke-Rebuild
+    Write-Note 'devhost only records the instance: the connection (host 127.0.0.1, port {0}) is set in the project configuration (.env, wp-config.php…)' $i.Port
+    return
+  }
   $on = if ($o.on) { $o.on } else { $Cfg.DefaultDb }
   $inst = Db-Inst $on
   $mysql = Join-Path $inst.Bin 'mysql.exe'; $dump = Join-Path $inst.Bin 'mysqldump.exe'
@@ -985,23 +1201,31 @@ function Cmd-Db($a) {
     'shell' { if ($name) { & $mysql @args0 $name } else { & $mysql @args0 } }
     'login' {
       New-Item -ItemType Directory -Force -Path $CredDir | Out-Null
-      $u = Read-Host (T 'MySQL user for {0} [root]:' $on); if (-not $u) { $u = 'root' }
-      $sec = Read-Host (T 'Password (not shown):') -AsSecureString
+      # Read-Host adds ": " by itself: no colon at the end of the prompt
+      $u = Read-Host ((T 'MySQL user for {0} [root]:' $on).TrimEnd(':')); if (-not $u) { $u = 'root' }
+      $sec = Read-Host ((T 'Password (not shown):').TrimEnd(':')) -AsSecureString
       $pw = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
       $pw = $pw.Replace('\', '\\').Replace('"', '\"')
       $tmp = Join-Path $CredDir ".tmp-$on.cnf"
-      @('[client]', "user=`"$u`"", "password=`"$pw`"") | Set-Content $tmp -Encoding ASCII
-      & $mysql "--defaults-extra-file=$tmp" -h127.0.0.1 "-P$($inst.Port)" -N -e 'SELECT 1' 2>$null | Out-Null
+      # UTF-8 without BOM: ASCII would turn accented characters of the password into "?"
+      [IO.File]::WriteAllLines($tmp, [string[]]@('[client]', "user=`"$u`"", "password=`"$pw`""), (New-Object Text.UTF8Encoding $false))
+      # quoted: PowerShell 5.1 splits an unquoted -h127.0.0.1 at the first dot (mysql gets -h127)
+      $out = & $mysql "--defaults-extra-file=$tmp" '--host=127.0.0.1' "--port=$($inst.Port)" -N -e 'SELECT 1' 2>&1 | ForEach-Object { "$_" }
       if ($LASTEXITCODE -eq 0) {
         $cnf = Join-Path $CredDir "$on.cnf"
         Move-Item $tmp $cnf -Force
         Write-Ok 'Credentials saved for {0} ({1})' $on $cnf
-      } else { Remove-Item $tmp; Stop-Devhost 'Login to {0} failed with user {1}: credentials not saved' $on $u }
+      } else {
+        Remove-Item $tmp
+        $out | Where-Object { $_ -match 'ERROR' } | Select-Object -Last 1 | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkGray }
+        Stop-Devhost 'Login to {0} failed with user {1}: credentials not saved' $on $u
+      }
     }
     'logout' { Remove-Item (Join-Path $CredDir "$on.cnf") -ErrorAction SilentlyContinue; Write-Ok 'Credentials for {0} removed' $on }
     default {
       Write-Host (T 'Usage: devhost db <command> [--on instance]   (instances: {0}; default {1})' ($Cfg.Db.Keys -join ', ') $Cfg.DefaultDb)
       Write-Host '  list | create <name> | drop <name> [--yes] | import <name> <file[.gz]> | export <name> [file] | shell [name] | login | logout'
+      Write-Host '  use <domain> [domain...] --on <instance>'
     }
   }
 }
@@ -1103,7 +1327,13 @@ function Cmd-Logs($a) {
       $fs = Log-Files $t
       if (-not $fs.Count) { Stop-Devhost 'No logs found for: {0}' $t }
       $tot = ($fs | Measure-Object Length -Sum).Sum; $busy = 0
-      foreach ($f in $fs) { try { [IO.File]::WriteAllText($f.FullName, '') } catch { $busy++ } }
+      # truncate with FileShare.ReadWrite: Apache keeps its logs open and appends after the truncation
+      foreach ($f in $fs) {
+        try {
+          $st = [IO.File]::Open($f.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Write, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+          $st.SetLength(0); $st.Close()
+        } catch { $busy++ }
+      }
       Write-Ok 'Cleared {0} log files ({1}), freed {2}' ($fs.Count - $busy) $t (Format-Size $tot)
       if ($busy) { Write-Warn2 '{0} files are in use by Apache: stop it (devhost stop apache), clear them and start it again' $busy }
     }
@@ -1370,7 +1600,7 @@ function Tr-Ph($s) {
   }
   return $s
 }
-function H($cmd, $desc) {
+function Help-Row($cmd, $desc) {
   Write-Host '  ' -NoNewline
   Write-Host ('{0,-34}' -f (Tr-Ph $cmd)) -NoNewline -ForegroundColor White
   Write-Host (' ' + (T $desc))
@@ -1396,82 +1626,85 @@ function Cmd-Help {
   Write-Host ' — Apache + PHP (Scoop) + mkcert + MySQL + Mailpit, Windows'
   Write-Host ''
   Write-Section Green 'Services'
-  H 'start [service]' 'start (default: mail, PHP in use, apache)'
-  H 'stop [service]' 'stop (default: apache and PHP)'
-  H 'restart [service]' 'restart'
+  Help-Row 'start [service]' 'start (default: mail, PHP in use, apache)'
+  Help-Row 'stop [service]' 'stop (default: apache and PHP)'
+  Help-Row 'restart [service]' 'restart'
   Write-Note 'services: apache, php, php@X.Y, mail, db, {0}' ($Cfg.Db.Keys -join ', ')
-  H 'status' 'status of the services'
-  H 'stats' 'RAM used by each service'
-  H 'autostart [on|off]' 'start at sign-in (no argument: status)'
+  Help-Row 'status' 'status of the services'
+  Help-Row 'stats' 'RAM used by each service'
+  Help-Row 'autostart [on|off]' 'start at sign-in (no argument: status)'
   Write-Host ''
   Write-Section Blue 'Sites'
-  H 'list [text]' 'list of the sites, or only those that contain the text'
-  H 'info <domain>' 'site details'
-  H 'add <domain> --root <dir>' 'create a site with an SSL certificate'
+  Help-Row 'list [text]' 'list of the sites, or only those that contain the text'
+  Help-Row 'info <domain>' 'site details'
+  Help-Row 'add <domain> --root <dir>' 'create a site with an SSL certificate'
   Write-Note 'options: --php X.Y  --db instance  --alias a,b  --project dir  --no-ssl'
-  H 'remove <domain> [--keep-cert]' 'remove the site (files and databases stay)'
-  H 'edit <domain>' 'open the site configuration'
-  H 'open <domain>' 'open the site in the browser'
-  H 'enable|disable <domain>' 'enable or disable the site'
+  Help-Row 'remove <domain> [--keep-cert]' 'remove the site (files and databases stay)'
+  Help-Row 'edit <domain>' 'open the site configuration'
+  Help-Row 'open <domain>' 'open the site in the browser'
+  Help-Row 'enable|disable <domain>' 'enable or disable the site'
   Write-Host ''
   Write-Section Magenta 'PHP'
-  H 'php <domain> <X.Y>' 'change the site''s PHP version'
-  H 'php install <X.Y>' 'install a PHP version with Scoop'
-  H 'php list' 'installed versions, ports, status'
-  H 'php which' 'which php the terminal uses and why'
-  H 'php ini <X.Y>' 'open php.ini'
-  H 'shell-init' 'per-folder PHP in the terminal (.php-version file)'
+  Help-Row 'php <domain> <X.Y>' 'change the site''s PHP version'
+  Help-Row 'php install <X.Y>' 'install a PHP version with Scoop'
+  Help-Row 'php list' 'installed versions, ports, status'
+  Help-Row 'php which' 'which php the terminal uses and why'
+  Help-Row 'php ini <X.Y>' 'open php.ini'
+  Help-Row 'shell-init' 'per-folder PHP in the terminal (.php-version file)'
   Write-Note 'in the PowerShell profile: devhost shell-init | Out-String | Invoke-Expression'
   Write-Host ''
   Write-Section Magenta 'PHP: debugging and errors'
-  H 'php xdebug' 'Xdebug status for each version'
-  H 'php xdebug <X.Y> on|off' 'turn Xdebug on or off (port 9003, with trigger)'
-  H 'php level' 'current error levels'
-  H 'php level <X.Y> <level>' 'level of a PHP version'
-  H 'php level <domain> <level>' 'level of a single site'
+  Help-Row 'php xdebug' 'Xdebug status for each version'
+  Help-Row 'php xdebug <X.Y> on|off' 'turn Xdebug on or off (port 9003, with trigger)'
+  Help-Row 'php level' 'current error levels'
+  Help-Row 'php level <X.Y> <level>' 'level of a PHP version'
+  Help-Row 'php level <domain> <level>' 'level of a single site'
   Write-Note 'levels: all, dev, warn, error, none; default = back to the version level'
   Write-Host ''
   Write-Section Yellow 'Email'
-  H 'mail [--url]' 'open Mailpit with the emails sent by the sites'
+  Help-Row 'mail [--url]' 'open Mailpit with the emails sent by the sites'
   Write-Note 'PHP emails stay on the PC: http://localhost:{0}' $Cfg.MailUiPort
   Write-Host ''
   Write-Section Yellow 'SSL / DNS'
-  H 'ssl setup' 'install the local CA (once)'
-  H 'ssl <domain>' 'regenerate the site certificate'
-  H 'ssl renew-all' 'regenerate all certificates'
-  H 'hosts sync' 'align the Windows hosts file with the sites'
+  Help-Row 'ssl setup' 'install the local CA (once)'
+  Help-Row 'ssl <domain>' 'regenerate the site certificate'
+  Help-Row 'ssl renew-all' 'regenerate all certificates'
+  Help-Row 'hosts sync' 'align the Windows hosts file with the sites'
   Write-Host ''
   Write-Section Cyan 'Database'
-  H 'db list' 'list the databases'
-  H 'db create <name>' 'create a utf8mb4 database'
-  H 'db drop <name> [--yes]' 'delete a database (asks for confirmation)'
-  H 'db import <name> <file>' 'import a dump (.sql or .sql.gz)'
-  H 'db export <name> [file]' 'export a dump'
-  H 'db shell [name]' 'open the mysql client'
-  H 'db login' 'save the credentials (no more passwords)'
-  H 'db logout' 'remove the saved credentials'
+  Help-Row 'db list' 'list the databases'
+  Help-Row 'db create <name>' 'create a utf8mb4 database'
+  Help-Row 'db drop <name> [--yes]' 'delete a database (asks for confirmation)'
+  Help-Row 'db import <name> <file>' 'import a dump (.sql or .sql.gz)'
+  Help-Row 'db export <name> [file]' 'export a dump'
+  Help-Row 'db shell [name]' 'open the mysql client'
+  Help-Row 'db login' 'save the credentials (no more passwords)'
+  Help-Row 'db logout' 'remove the saved credentials'
+  Help-Row 'db use <domain> --on <instance>' 'database instance of a site (several domains allowed)'
   Write-Note 'all accept --on <instance> (default: {0})' $Cfg.DefaultDb
   Write-Host ''
   Write-Section DarkYellow 'Sharing (ngrok)'
-  H 'share <domain>' 'make the site public with ngrok'
-  H 'share' 'what is shared and base URL commands'
-  H 'share stop' 'close the tunnel and restore Apache'
-  H 'share url <address>' 'save the ngrok static domain'
+  Help-Row 'share <domain>' 'make the site public with ngrok'
+  Help-Row 'share' 'what is shared and base URL commands'
+  Help-Row 'share stop' 'close the tunnel and restore Apache'
+  Help-Row 'share url <address>' 'save the ngrok static domain'
   Write-Host ''
   Write-Section DarkMagenta 'Logs'
-  H 'logs <site|apache|php@X.Y> [-n N] [-f]' 'last lines of the log (-f to follow it)'
-  H 'logs size' 'the biggest logs and the total'
-  H 'logs clear [what]' 'clear logs: all, apache, php, php@X.Y or a site'
+  Help-Row 'logs <site|apache|php@X.Y> [-n N] [-f]' 'last lines of the log (-f to follow it)'
+  Help-Row 'logs size' 'the biggest logs and the total'
+  Help-Row 'logs clear [what]' 'clear logs: all, apache, php, php@X.Y or a site'
   Write-Host ''
   Write-Section Green 'AI assistants (MCP)'
-  H 'mcp' 'start the MCP server (used by the AI client)'
-  H 'mcp setup' 'configuration for Claude, Cursor and other clients'
+  Help-Row 'mcp' 'start the MCP server (used by the AI client)'
+  Help-Row 'mcp setup' 'configuration for Claude, Cursor and other clients'
   Write-Host ''
   Write-Section DarkYellow 'Maintenance'
-  H 'doctor' 'check the environment'
-  H 'rebuild' 'regenerate vhosts and configurations'
-  H 'init' 'create the initial configuration'
-  H 'version' 'devhost version'
+  Help-Row 'doctor' 'check the environment'
+  Help-Row 'rebuild' 'regenerate vhosts and configurations'
+  Help-Row 'init' 'create the initial configuration'
+  Help-Row 'import-mamp [--dry-run]' 'import the sites from MAMP PRO'
+  Write-Note 'options: --php X.Y  --db instance  --only a.local,b.local (default: PHP of each MAMP host, MAMP MySQL)'
+  Help-Row 'version' 'devhost version'
   Write-Host ''
   Write-Section Green 'Examples'
   Write-Host '  devhost php shop.local 7.4' -ForegroundColor DarkGray
@@ -1906,6 +2139,19 @@ $I18nIt['Language: {0} (DEVHOST_LANG=en|it, or UiLang in config.json)'] = 'Lingu
 $I18nIt['start at sign-in (no argument: status)'] = 'avvio automatico all''accesso (senza argomenti: stato)'
 $I18nIt['install a PHP version with Scoop'] = 'installa una versione PHP con Scoop'
 $I18nIt['align the Windows hosts file with the sites'] = 'riallinea il file hosts di Windows ai siti'
+$I18nIt['{0}'] = '{0}'
+$I18nIt['Database instance {0} added: MAMP MySQL on port {1} ({2})'] = 'Istanza database {0} aggiunta: MySQL di MAMP sulla porta {1} ({2})'
+$I18nIt['Dry run, nothing changed: {0} to import, {1} skipped. Each site keeps its MAMP PHP version and uses database {2}.'] = 'Prova senza modifiche: {0} da importare, {1} saltati. Ogni sito mantiene la sua versione PHP di MAMP e usa il database {2}.'
+$I18nIt['The database instance {0} will be added: MAMP MySQL on port {1}'] = 'Verrà aggiunta l''istanza database {0}: MySQL di MAMP sulla porta {1}'
+$I18nIt['To import for real: {0}'] = 'Per importare davvero: {0}'
+$I18nIt['MAMP PRO Apache is running on the same ports: stop it in MAMP PRO before devhost start (MAMP MySQL can stay on)'] = 'L''Apache di MAMP PRO è acceso sulle stesse porte: fermalo da MAMP PRO prima di devhost start (il MySQL di MAMP può restare acceso)'
+$I18nIt['Cannot read the MAMP PRO database {0}: {1}'] = 'Impossibile leggere il database di MAMP PRO {0}: {1}'
+$I18nIt['After installing them, run devhost import-mamp again: it adds only the missing sites.'] = 'Dopo averle installate, rilancia devhost import-mamp: aggiunge solo i siti mancanti.'
+$I18nIt['options: --php X.Y  --db instance  --only a.local,b.local (default: PHP of each MAMP host, MAMP MySQL)'] = 'opzioni: --php X.Y  --db istanza  --only a.local,b.local (default: il PHP di ogni host MAMP, il MySQL di MAMP)'
+$I18nIt['Usage: devhost db use <domain> [domain...] --on <instance>'] = 'Uso: devhost db use <dominio> [dominio...] --on <istanza>'
+$I18nIt['{0}: database {1} (port {2})'] = '{0}: database {1} (porta {2})'
+$I18nIt['devhost only records the instance: the connection (host 127.0.0.1, port {0}) is set in the project configuration (.env, wp-config.php…)'] = 'devhost registra solo l''istanza: la connessione (host 127.0.0.1, porta {0}) si imposta nella configurazione del progetto (.env, wp-config.php…)'
+$I18nIt['database instance of a site (several domains allowed)'] = 'istanza database di un sito (anche più domini)'
 # <<< i18n catalog <<<
 
 # ------------------------------------------------------------------ main
@@ -1927,6 +2173,7 @@ switch ($cmd) {
       'edit'       { Cmd-Edit $Rest }
       'open'       { if (-not $Rest.Count) { Stop-Devhost 'Usage: devhost {0} <domain>' 'open' }; $s = Get-Site $Rest[0]; Start-Process ("$(if ($s.Ssl) {'https'} else {'http'})://$($s.Domain)/") }
       { $_ -in @('enable', 'disable') } { Cmd-Toggle $cmd $Rest }
+      'import-mamp' { Cmd-ImportMamp $Rest }
       'php'        { Cmd-Php $Rest }
       'start'      { Cmd-Start $Rest }
       'stop'       { Cmd-Stop $Rest }

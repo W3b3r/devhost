@@ -424,3 +424,16 @@ Language: %s (DEVHOST_LANG=en|it, or UiLang in config.json) ||| Lingua: %s (DEVH
 start at sign-in (no argument: status) ||| avvio automatico all'accesso (senza argomenti: stato)
 install a PHP version with Scoop ||| installa una versione PHP con Scoop
 align the Windows hosts file with the sites ||| riallinea il file hosts di Windows ai siti
+%s ||| %s
+Database instance %s added: MAMP MySQL on port %s (%s) ||| Istanza database %s aggiunta: MySQL di MAMP sulla porta %s (%s)
+Dry run, nothing changed: %s to import, %s skipped. Each site keeps its MAMP PHP version and uses database %s. ||| Prova senza modifiche: %s da importare, %s saltati. Ogni sito mantiene la sua versione PHP di MAMP e usa il database %s.
+The database instance %s will be added: MAMP MySQL on port %s ||| Verrà aggiunta l'istanza database %s: MySQL di MAMP sulla porta %s
+To import for real: %s ||| Per importare davvero: %s
+MAMP PRO Apache is running on the same ports: stop it in MAMP PRO before devhost start (MAMP MySQL can stay on) ||| L'Apache di MAMP PRO è acceso sulle stesse porte: fermalo da MAMP PRO prima di devhost start (il MySQL di MAMP può restare acceso)
+Cannot read the MAMP PRO database %s: %s ||| Impossibile leggere il database di MAMP PRO %s: %s
+After installing them, run devhost import-mamp again: it adds only the missing sites. ||| Dopo averle installate, rilancia devhost import-mamp: aggiunge solo i siti mancanti.
+options: --php X.Y  --db instance  --only a.local,b.local (default: PHP of each MAMP host, MAMP MySQL) ||| opzioni: --php X.Y  --db istanza  --only a.local,b.local (default: il PHP di ogni host MAMP, il MySQL di MAMP)
+Usage: devhost db use <domain> [domain...] --on <instance> ||| Uso: devhost db use <dominio> [dominio...] --on <istanza>
+%s: database %s (port %s) ||| %s: database %s (porta %s)
+devhost only records the instance: the connection (host 127.0.0.1, port %s) is set in the project configuration (.env, wp-config.php…) ||| devhost registra solo l'istanza: la connessione (host 127.0.0.1, porta %s) si imposta nella configurazione del progetto (.env, wp-config.php…)
+database instance of a site (several domains allowed) ||| istanza database di un sito (anche più domini)

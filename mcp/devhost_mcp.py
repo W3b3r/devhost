@@ -21,7 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-SERVER_VERSION = "0.3.0"
+SERVER_VERSION = "0.3.5"
 PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"]
 HERE = os.path.dirname(os.path.abspath(__file__))
 IS_WINDOWS = os.name == "nt"
@@ -229,6 +229,19 @@ def t_db_drop(a):
     return run(["db", "drop", n, "--yes"] + on_args(a))
 
 
+def t_set_site_db(a):
+    ds = a.get("domains")
+    if isinstance(ds, str):
+        ds = ds.split(",")
+    if not isinstance(ds, list) or not ds or len(ds) > 100:
+        raise ToolError("domains: a list of 1-100 site domains is required")
+    ds = [str(d).strip() for d in ds]
+    for d in ds:
+        if not re.match(DOMAIN, d):
+            raise ToolError("invalid domain: %s" % d)
+    return run(["db", "use"] + ds + ["--on", arg(a, "instance", NAME)])
+
+
 def t_db_export(a):
     n = arg(a, "name", NAME)
     f = abs_path(a, "file", required=False)
@@ -302,6 +315,11 @@ TOOLS = [
      lambda a: run(["rebuild"], timeout=300)),
     ("ssl_renew", "Regenerate the HTTPS certificate of a site.", S({"domain": P_DOMAIN}, ["domain"]), RW,
      lambda a: run(["ssl", arg(a, "domain", DOMAIN)], timeout=300)),
+    ("set_site_db", "Set the MySQL instance a site uses (shown by site_info, default for db tools). It does not change the "
+     "application's own connection settings (.env, wp-config.php...): tell the user the instance port.",
+     S({"domains": {"type": "array", "items": {"type": "string"}, "description": "Site domains"},
+        "instance": {"type": "string", "description": "MySQL instance name from the devhost configuration"}}, ["domains", "instance"]),
+     RW, t_set_site_db),
     ("db_create", "Create an empty utf8mb4 database.", S({"name": {"type": "string"}, "instance": P_INST}, ["name"]), RW,
      lambda a: run(["db", "create", arg(a, "name", NAME)] + on_args(a))),
     ("db_import", "Import a .sql or .sql.gz dump into a database (created if missing). The file path must be absolute.",
@@ -376,7 +394,8 @@ def handle(msg):
 
 def main():
     for raw in sys.stdin.buffer:
-        line = raw.decode("utf-8", "replace").strip()
+        # strip a UTF-8 BOM: Windows PowerShell 5.1 adds one when it pipes text to a program
+        line = raw.decode("utf-8", "replace").lstrip("﻿").strip()
         if not line:
             continue
         try:
