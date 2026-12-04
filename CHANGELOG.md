@@ -1,10 +1,8 @@
 # Changelog
 
-## Unreleased
-
-- GitHub repository: macOS and Windows scripts, documentation, skills for Claude Code.
-
 ## 0.2.0 — 2026-12-04
+
+First public release.
 
 ### macOS
 - Commands for services, sites, per-site PHP, SSL with mkcert, hosts file, MySQL databases.
