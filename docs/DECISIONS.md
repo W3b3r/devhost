@@ -25,6 +25,14 @@ For complex parts it uses the system python3, as in `import-mamp`.
 
 **ngrok with `ServerAlias` instead of rewriting the Host header.** ngrok 3.x without a paid plan has neither `--host-header` nor `--request-header-add`. So the ngrok domain is added as an alias of the shared vhost, and `SetEnvIf X-Forwarded-Proto` makes the application see HTTPS.
 
+**English messages with a generated Italian catalog.** The scripts are written in English so that anyone can read and contribute; Italian stays available. Messages are format strings with the values as arguments, so the English text works as the translation key and the same key serves both scripts. Bash 3.2 has no associative arrays, so the catalog is a `case` function; PowerShell uses an ordinal `Dictionary`. Both are generated from `i18n/it.txt` by `tools/gen-i18n.py`, never edited by hand.
+
+**The MCP server calls the CLI.** It does not reimplement anything: every tool runs a devhost command. The rules (validation, `apply_changes`, hosts file, confirmations) stay in one place, and the server only adds argument checks and `confirm=true` for destructive actions. Python standard library only, so it runs with the `python3` of the Xcode Command Line Tools (3.9). `share` is not exposed: opening a public tunnel of a client site is a decision for the user.
+
+**MCP on Windows: the client starts Python directly.** A native program started by `powershell.exe -File` may get its stdout re-encoded or buffered by PowerShell 5.1, which breaks the JSON-RPC stream. `devhost mcp setup` therefore configures the client to start `python devhost_mcp.py`; the server itself calls `devhost.ps1` only for single commands, where the output is read at the end.
+
+**Password dialog when there is no terminal (macOS).** An AI assistant runs devhost without a terminal, so `sudo` cannot ask for the password. A `sudo` wrapper uses `SUDO_ASKPASS` with an `osascript` dialog in that case. The password goes from the dialog to sudo and never through devhost or the assistant.
+
 **Root-owned copy for autostart (macOS).** launchd runs the script as root: it must not run a file the user can edit.
 
 ## Known issues already fixed
@@ -40,6 +48,7 @@ For complex parts it uses the system python3, as in `import-mamp`.
 | `share`: the phone gets redirected to the `.local` domain | the app's base URL (e.g. Magento) is stored in the database | `share` shows the commands to change it and waits for Enter |
 | Homebrew PHP 5.6, 7.1, 7.3 do not start | `libjpeg.9` is missing | not fixed: use 7.2 or 7.4 |
 | Homebrew core php@8.3 pointed to 8.4 | core formula | use `shivammathur/php/php@8.3` |
+| `[service]` not translated in the Italian help | in `${s//[service]/…}` the brackets are a glob pattern | escape them: `${s//\[service\]/…}` |
 
 ## PowerShell 5.1 pitfalls already handled
 

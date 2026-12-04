@@ -1,13 +1,17 @@
-# Configurazioni locali, certificati e credenziali: non appartengono al repository
+# Local configuration, certificates and credentials: they do not belong in the repository
 .devhost/
 *.cnf
 *.pem
 *.key
 *.log
 
+# Python
+__pycache__/
+*.pyc
+
 # macOS / Windows
 .DS_Store
 Thumbs.db
 
-# Claude Code: impostazioni personali
+# Claude Code: personal settings
 .claude/settings.local.json

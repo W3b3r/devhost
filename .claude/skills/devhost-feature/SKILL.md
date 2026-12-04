@@ -27,14 +27,15 @@ If the feature changes the generated configuration, the command must end with `a
 ## 3. Style
 
 - Output: `ok`, `info`, `warn`, `err`, `die` (Windows: `Write-Ok`, `Write-Info`, `Write-Warn2`, `Write-Err`, `Stop-Devhost`). For headings, `section "$C_COLOR" "Title"`.
-- Messages in Italian, short. An error always says how to fix it, for example "PHP 8.5 non installato: devhost php install 8.5".
+- Messages in English, short, as format strings with the values as arguments: `die 'PHP %s is not installed: devhost php install %s' "$v" "$v"` / `Stop-Devhost 'PHP {0} is not installed: devhost php install {1}' $v $v`. In PowerShell number the placeholders in order ({0}, {1}…) and pass a value twice if needed. An error always says how to fix it.
+- Translate every new message in `i18n/it.txt` and run `python3 tools/gen-i18n.py` (it fails if a message has no translation). Use the same English text on both platforms when the meaning is the same: it is translated once.
 - Destructive actions ask for confirmation with `confirm` / `Confirm-Ask` and accept `--yes`.
 
 ## 4. Write the code
 
 - `macos/devhost`: always use the atomic procedure from the `devhost-bugfix` skill (copy, patch, `bash -n`, `mv`).
 - `windows/devhost.ps1`: follow the PowerShell 5.1 rules in `CLAUDE.md` and rewrite with BOM and CRLF.
-- If the feature exists on one platform only, say so in the help ("solo macOS") and in the command table in `README.md`.
+- If the feature exists on one platform only, say so in the help ("macOS only") and in the command table in `README.md`.
 
 ## 5. Document
 
@@ -43,6 +44,7 @@ If the feature changes the generated configuration, the command must end with `a
 - `docs/ARCHITECTURE.md`: if how it works changes (new generated files, new ports, new processes).
 - `docs/DECISIONS.md`: if you chose a non-obvious approach.
 - `CHANGELOG.md`: entry under "Unreleased".
+- `mcp/devhost_mcp.py` and `mcp/README.md`: if the command is useful to an AI assistant, add a tool (validated arguments, `confirm` for destructive actions).
 
 ## 6. Verify
 

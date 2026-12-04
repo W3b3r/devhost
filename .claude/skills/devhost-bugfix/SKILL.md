@@ -62,6 +62,8 @@ Edit is fine, because the script isn't running on this Mac. Then check:
 - BOM present: `head -c 3 windows/devhost.ps1 | xxd` must show `efbbbf`. If it is missing, rewrite the file with python, `encoding='utf-8-sig'` and `newline='\r\n'`.
 - The PowerShell 5.1 rules listed in `CLAUDE.md`.
 
+If the fix changes or adds a message, update `i18n/it.txt` and run `python3 tools/gen-i18n.py`.
+
 ## 4. Same fix on the other platform
 
 If the bug is in shared logic (vhost generation, levels, hosts, db, share), find the matching function in the table at the end of `docs/ARCHITECTURE.md` and fix it there too.

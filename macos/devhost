@@ -1,11 +1,14 @@
 #!/bin/bash
-# devhost — ambiente di sviluppo locale: Apache (brew) + PHP-FPM multi-versione (brew)
-#           + mkcert + MySQL. Sostituto di MAMP PRO.
-# Compatibile con /bin/bash 3.2 di macOS.
+# devhost — local development environment: Apache (brew) + multi-version PHP-FPM (brew)
+#           + mkcert + MySQL + Mailpit + ngrok. A MAMP PRO replacement.
+# Compatible with macOS's /bin/bash 3.2.
+#
+# Messages are written in English. When the UI language is Italian they are translated by _it()
+# (catalog near the end of the file). Language: DEVHOST_LANG, then UI_LANG in the config, then the system locale.
 
 set -u
 
-DEVHOST_VERSION="0.2.0"
+DEVHOST_VERSION="0.3.0"
 DEVHOST_HOME="${DEVHOST_HOME:-$HOME/.devhost}"
 BREW_PREFIX="${BREW_PREFIX:-/opt/homebrew}"
 HTTPD_BIN="$BREW_PREFIX/opt/httpd/bin/httpd"
@@ -28,25 +31,55 @@ HOSTS_FILE="${HOSTS_FILE:-/etc/hosts}"
 HOSTS_BEGIN="# >>> devhost >>>"
 HOSTS_END="# <<< devhost <<<"
 
+# ---------------------------------------------------------------- language
+UI_LANG=""
+detect_lang() {
+  local l="${DEVHOST_LANG:-}"
+  [ -n "$l" ] || l="${UI_LANG_CONF:-}"
+  [ "$l" = auto ] && l=""
+  [ -n "$l" ] || l="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
+  case "$l" in it|it_*|it-*|IT|italian|Italian) UI_LANG=it ;; *) UI_LANG=en ;; esac
+}
+detect_lang
+
+# tr_ <english format> → translated format in $_T
+_T=""
+tr_() { _T="$1"; [ "$UI_LANG" = it ] && _it "$1"; return 0; }
+# msg <format> [args…] → translated text on stdout (no newline). Never put variables in the format.
+msg() { tr_ "$1"; shift; printf -- "$_T" "$@"; }
+
 # ---------------------------------------------------------------- output
-if [ -t 1 ]; then
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   C_RED=$'\033[31m'; C_GRN=$'\033[32m'; C_YEL=$'\033[33m'; C_BLU=$'\033[34m'; C_DIM=$'\033[2m'; C_B=$'\033[1m'; C_0=$'\033[0m'
   C_MAG=$'\033[35m'; C_CYN=$'\033[36m'; C_ORG=$'\033[38;5;208m'; C_PNK=$'\033[38;5;204m'
 else
   C_RED=""; C_GRN=""; C_YEL=""; C_BLU=""; C_DIM=""; C_B=""; C_0=""
   C_MAG=""; C_CYN=""; C_ORG=""; C_PNK=""
 fi
-info() { printf '%s\n' "${C_BLU}›${C_0} $*"; }
-ok()   { printf '%s\n' "${C_GRN}✓${C_0} $*"; }
-warn() { printf '%s\n' "${C_YEL}!${C_0} $*" >&2; }
-err()  { printf '%s\n' "${C_RED}✗${C_0} $*" >&2; }
-die()  { err "$*"; exit 1; }
+info() { tr_ "$1"; shift; printf -- "${C_BLU}›${C_0} $_T\n" "$@"; }
+ok()   { tr_ "$1"; shift; printf -- "${C_GRN}✓${C_0} $_T\n" "$@"; }
+warn() { tr_ "$1"; shift; printf -- "${C_YEL}!${C_0} $_T\n" "$@" >&2; }
+err()  { tr_ "$1"; shift; printf -- "${C_RED}✗${C_0} $_T\n" "$@" >&2; }
+die()  { err "$@"; exit 1; }
 
-# Titolo di sezione colorato: section <colore> <titolo>
-section() { printf '%s\n' "${1}${C_B}▌ ${2}${C_0}"; }
-# Riga di help: comando in grassetto, argomenti <…> […] attenuati, descrizione normale
+# Colored section title: section <color> <title>
+section() { tr_ "$2"; printf '%s\n' "${1}${C_B}▌ ${_T}${C_0}"; }
+# Dimmed, indented note: hnote <format> [args…]
+hnote() { tr_ "$1"; shift; printf -- "  ${C_DIM}$_T${C_0}\n" "$@"; }
+# Placeholders in command syntax (<domain>, [service]…) in the UI language
+tr_ph() {
+  local s="$1"
+  if [ "$UI_LANG" = it ]; then
+    s="${s//<domain>/<dominio>}"; s="${s//<name>/<nome>}"; s="${s//\[service\]/[servizio]}"
+    s="${s//<address>/<indirizzo>}"; s="${s//<level>/<livello>}"; s="${s//\[what\]/[cosa]}"
+    s="${s//<site|/<sito|}"; s="${s//<instance>/<istanza>}"
+  fi
+  printf '%s' "$s"
+}
+# Help line: command in bold, <…> […] arguments dimmed, normal description
 hcmd() {
-  local c="$1" d="${2:-}" pad
+  local c d pad
+  c="$(tr_ph "$1")"; tr_ "${2:-}"; d="$_T"
   pad=$(printf '%-34s' "$c")
   [ -n "$C_DIM" ] && pad=$(printf '%s' "$pad" | sed -E "s/(<[^>]*>|\[[^]]*\])/${C_DIM}\1${C_0}${C_B}/g")
   printf '  %s%s%s %s\n' "${C_B}" "$pad" "${C_0}" "$d"
@@ -54,14 +87,15 @@ hcmd() {
 
 confirm() {
   local a
-  printf '%s [s/N] ' "$1"
+  tr_ "$1"; shift
+  printf -- "$_T " "$@"; printf '%s ' "$(msg '[y/N]')"
   read -r a
-  case "$a" in s|S|si|SI|y|Y|yes) return 0 ;; *) return 1 ;; esac
+  case "$a" in s|S|si|SI|y|Y|yes|YES) return 0 ;; *) return 1 ;; esac
 }
 
 # ---------------------------------------------------------------- config
 load_config() {
-  # default
+  # defaults
   DEFAULT_TLD="local"; DEFAULT_PHP="8.4"; DEFAULT_DB="mysql84"
   HTTP_PORT=80; HTTPS_PORT=443
   PHP_FPM_BASE_PORT=9000; PHP_FPM_MODE="ondemand"; PHP_FPM_IDLE_TIMEOUT="10s"; PHP_FPM_MAX_CHILDREN=10
@@ -71,11 +105,14 @@ load_config() {
   MAIL_CATCH=yes; MAIL_SMTP_PORT=1025; MAIL_UI_PORT=8025
   EDITOR_CMD="${VISUAL:-${EDITOR:-open -t}}"
   DB_INSTANCES=""
+  UI_LANG=""
   [ -f "$CONFIG_FILE" ] && . "$CONFIG_FILE"
+  UI_LANG_CONF="$UI_LANG"
+  detect_lang
 }
 
 require_init() {
-  [ -f "$CONFIG_FILE" ] || die "devhost non è inizializzato. Lancia: devhost init"
+  [ -f "$CONFIG_FILE" ] || die 'devhost is not initialized. Run: devhost init'
 }
 
 valid_domain() { [[ "$1" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; }
@@ -85,7 +122,7 @@ site_file() { printf '%s/%s.conf' "$SITES_DIR" "$1"; }
 
 load_site() {
   local f; f="$(site_file "$1")"
-  [ -f "$f" ] || die "Sito non trovato: $1"
+  [ -f "$f" ] || die 'Site not found: %s' "$1"
   DOMAIN=""; ALIASES=""; ROOT=""; PROJECT_DIR=""; PHP=""; DB=""; SSL=yes; ENABLED=yes; EXTRA_APACHE=""; PHP_LEVEL=""
   . "$f"
 }
@@ -110,18 +147,39 @@ set_kv() { # file key value
 }
 
 # ---------------------------------------------------------------- sudo
+# In a terminal sudo asks for the password as usual. Without a terminal (for example when devhost
+# is run by the MCP server for an AI assistant) the password is asked with a macOS dialog:
+# it goes straight to sudo and is never seen by the calling program.
+has_tty() { ( : < /dev/tty ) 2>/dev/null; }
+ensure_askpass() {
+  local f="$RUN_DIR/askpass" text
+  mkdir -p "$RUN_DIR"
+  text="$(msg 'devhost needs your administrator password to change system settings (Apache on ports 80/443, /etc/hosts).')"
+  text="${text//\\/\\\\}"; text="${text//\"/\\\"}"; text="${text//\'/’}"
+  cat > "$f" <<EOF
+#!/bin/sh
+exec /usr/bin/osascript -e 'text returned of (display dialog "$text" default answer "" with hidden answer with title "devhost" with icon caution)'
+EOF
+  chmod 700 "$f"
+}
+sudo() {
+  if [ "$(id -u)" -eq 0 ] || has_tty || command sudo -n true 2>/dev/null; then command sudo "$@"; return; fi
+  ensure_askpass
+  SUDO_ASKPASS="$RUN_DIR/askpass" command sudo -A "$@"
+}
+
 SUDO=""
 need_sudo_for_ports() {
   if [ "$(id -u)" -ne 0 ] && { [ "$HTTP_PORT" -lt 1024 ] || [ "$HTTPS_PORT" -lt 1024 ]; }; then
     SUDO="sudo"
-    sudo -v || die "Servono i permessi di amministratore per le porte $HTTP_PORT/$HTTPS_PORT"
+    sudo -v || die 'Administrator rights are needed for ports %s/%s' "$HTTP_PORT" "$HTTPS_PORT"
   fi
 }
 
 # ---------------------------------------------------------------- php
 php_prefix()  { printf '%s/opt/php@%s' "$BREW_PREFIX" "$1"; }
 php_port()    { local v="$1"; echo $(( PHP_FPM_BASE_PORT + ${v%%.*} * 10 + ${v#*.} )); }
-php_real()    { # versione reale major.minor, vuoto se non funziona
+php_real()    { # actual major.minor version, empty if it does not run
   local p; p="$(php_prefix "$1")"
   [ -x "$p/bin/php" ] || return 0
   "$p/bin/php" -n -r 'echo PHP_MAJOR_VERSION.".".PHP_MINOR_VERSION;' 2>/dev/null
@@ -138,13 +196,13 @@ php_installed_versions() {
   done | sort -t. -k1,1n -k2,2n
 }
 
-php_check_usable() { # versione → 0 se ok, altrimenti stampa errore
+php_check_usable() { # version → 0 if usable, otherwise prints an error
   local v="$1" real
-  valid_php "$v" || { err "Versione PHP non valida: $v (formato X.Y)"; return 1; }
-  [ -x "$(php_fpm_bin "$v")" ] || { err "PHP $v non installato (brew install shivammathur/php/php@$v)"; return 1; }
+  valid_php "$v" || { err 'Invalid PHP version: %s (format X.Y)' "$v"; return 1; }
+  [ -x "$(php_fpm_bin "$v")" ] || { err 'PHP %s is not installed (brew install shivammathur/php/php@%s)' "$v" "$v"; return 1; }
   real="$(php_real "$v")"
-  [ -n "$real" ] || { err "PHP $v installato ma non parte (librerie mancanti). Prova: brew reinstall shivammathur/php/php@$v"; return 1; }
-  [ "$real" = "$v" ] || { err "php@$v in realtà è PHP $real: installa la versione giusta con brew install shivammathur/php/php@$v"; return 1; }
+  [ -n "$real" ] || { err 'PHP %s is installed but does not start (missing libraries). Try: brew reinstall shivammathur/php/php@%s' "$v" "$v"; return 1; }
+  [ "$real" = "$v" ] || { err 'php@%s is actually PHP %s: install the right version with brew install shivammathur/php/php@%s' "$v" "$real" "$v"; return 1; }
   return 0
 }
 
@@ -160,7 +218,7 @@ fpm_running() { local pf; pf="$(php_fpm_pid "$1")"; [ -f "$pf" ] && kill -0 "$(c
 gen_fpm_conf() {
   local v="$1" id="${1/./}"
   cat > "$(php_fpm_conf "$v")" <<EOF
-; generato da devhost — non modificare a mano
+; generated by devhost — do not edit
 [global]
 pid = $(php_fpm_pid "$v")
 error_log = $LOGS_DIR/php-fpm-$v.log
@@ -181,35 +239,35 @@ php_admin_value[error_log] = $LOGS_DIR/php-$v-error.log
 EOF
 }
 
-# Limiti per lo sviluppo, validi per FPM e CLI. Rigenerato a ogni avvio (anche dopo una reinstallazione di PHP).
-# Livelli di errore PHP: nome -> valore di error_reporting
+# PHP error levels: name -> error_reporting value
 PHP_LEVELS="all dev warn error none"
 level_value() {
   case "$1" in
-    all) echo 32767 ;;   # E_ALL: tutto, anche deprecated e notice
+    all) echo 32767 ;;   # E_ALL: everything, deprecated and notices included
     dev) echo 6143 ;;    # E_ALL & ~E_DEPRECATED & ~E_USER_DEPRECATED & ~E_STRICT
-    warn) echo 5111 ;;   # come dev, senza notice
-    error) echo 4437 ;;  # solo errori fatali
+    warn) echo 5111 ;;   # like dev, without notices
+    error) echo 4437 ;;  # fatal errors only
     none) echo 0 ;;
     *) return 1 ;;
   esac
 }
 level_desc() {
   case "$1" in
-    all) echo "tutto: errori, warning, notice, deprecated" ;;
-    dev) echo "errori, warning e notice (senza deprecated)" ;;
-    warn) echo "errori e warning" ;;
-    error) echo "solo errori fatali" ;;
-    none) echo "niente" ;;
+    all) msg 'everything: errors, warnings, notices, deprecations' ;;
+    dev) msg 'errors, warnings and notices (no deprecations)' ;;
+    warn) msg 'errors and warnings' ;;
+    error) msg 'fatal errors only' ;;
+    none) msg 'nothing' ;;
   esac
 }
 php_version_level() { local n="PHP_LEVEL_${1/./_}"; printf '%s' "${!n:-dev}"; }
 
+# Development limits, valid for FPM and CLI. Regenerated on every start (also after a PHP reinstall).
 ensure_dev_ini() {
   local v="$1" d="$BREW_PREFIX/etc/php/$1/conf.d"
   [ -d "$d" ] || return 0
   cat > "$d/99-devhost.ini" <<EOF
-; devhost — limiti per lo sviluppo locale (sovrascrivono php.ini)
+; devhost — limits for local development (override php.ini)
 memory_limit = 2G
 max_execution_time = $REQUEST_TIMEOUT
 max_input_time = $REQUEST_TIMEOUT
@@ -218,32 +276,32 @@ upload_max_filesize = 256M
 post_max_size = 256M
 realpath_cache_size = 10M
 date.timezone = Europe/Rome
-; livello errori: $(php_version_level "$v")  (devhost php level $v <livello>)
+; error level: $(php_version_level "$v")  (devhost php level $v <level>)
 error_reporting = $(level_value "$(php_version_level "$v")")
 log_errors = On
 EOF
   if [ "$MAIL_CATCH" = yes ]; then
-    printf '%s\n' "" "; email catturate da Mailpit: http://localhost:$MAIL_UI_PORT" \
+    printf '%s\n' "" "; emails caught by Mailpit: http://localhost:$MAIL_UI_PORT" \
       "sendmail_path = \"$BREW_PREFIX/bin/mailpit sendmail -t -S 127.0.0.1:$MAIL_SMTP_PORT\"" >> "$d/99-devhost.ini"
   fi
-  # PHP < 7.4 su Apple Silicon: l'ottimizzatore di OPcache genera cicli sbagliati
-  # (es. wp_replace_in_html_tags di WordPress gira all'infinito). La cache resta attiva.
+  # PHP < 7.4 on Apple Silicon: the OPcache optimizer generates wrong loops
+  # (e.g. WordPress's wp_replace_in_html_tags never ends). The cache itself stays on.
   if [ "${v%%.*}" -lt 7 ] || { [ "${v%%.*}" -eq 7 ] && [ "${v#*.}" -lt 4 ]; }; then
-    printf '%s\n' "" "; bug OPcache su PHP < 7.4 (arm64): ottimizzatore disattivato" "opcache.optimization_level = 0" >> "$d/99-devhost.ini"
+    printf '%s\n' "" "; OPcache bug on PHP < 7.4 (arm64): optimizer disabled" "opcache.optimization_level = 0" >> "$d/99-devhost.ini"
   fi
 }
 
 fpm_start() {
   local v="$1"
-  fpm_running "$v" && { ok "PHP-FPM $v già attivo (porta $(php_port "$v"))"; return 0; }
+  fpm_running "$v" && { ok 'PHP-FPM %s already running (port %s)' "$v" "$(php_port "$v")"; return 0; }
   php_check_usable "$v" || return 1
   ensure_dev_ini "$v"
   gen_fpm_conf "$v"
   if "$(php_fpm_bin "$v")" -y "$(php_fpm_conf "$v")" 2>>"$LOGS_DIR/php-fpm-$v.log"; then
     sleep 0.3
-    fpm_running "$v" && ok "PHP-FPM $v avviato (porta $(php_port "$v"))" || { err "PHP-FPM $v non partito: vedi $LOGS_DIR/php-fpm-$v.log"; return 1; }
+    fpm_running "$v" && ok 'PHP-FPM %s started (port %s)' "$v" "$(php_port "$v")" || { err 'PHP-FPM %s did not start: see %s' "$v" "$LOGS_DIR/php-fpm-$v.log"; return 1; }
   else
-    err "PHP-FPM $v non partito: vedi $LOGS_DIR/php-fpm-$v.log"; return 1
+    err 'PHP-FPM %s did not start: see %s' "$v" "$LOGS_DIR/php-fpm-$v.log"; return 1
   fi
 }
 
@@ -254,7 +312,7 @@ fpm_stop() {
   pid="$(cat "$pf")"; kill -QUIT "$pid" 2>/dev/null
   for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.3; done
   kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null
-  rm -f "$pf"; ok "PHP-FPM $v fermato"
+  rm -f "$pf"; ok 'PHP-FPM %s stopped' "$v"
 }
 
 fpm_running_versions() {
@@ -283,7 +341,7 @@ expires_module:mod_expires deflate_module:mod_deflate filter_module:mod_filter v
 autoindex_module:mod_autoindex socache_shmcb_module:mod_socache_shmcb ssl_module:mod_ssl
 proxy_module:mod_proxy proxy_fcgi_module:mod_proxy_fcgi"
   {
-    echo "# generato da devhost — non modificare a mano (vedi $CONFIG_FILE)"
+    echo "# generated by devhost — do not edit (see $CONFIG_FILE)"
     echo "ServerRoot \"$HTTPD_ROOT\""
     echo "Listen $HTTP_PORT"
     echo "Listen $HTTPS_PORT"
@@ -322,7 +380,7 @@ SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
     Require all denied
 </Files>
 
-# Host di default: pagina con l'elenco dei siti
+# Default host: page with the list of sites
 <VirtualHost _default_:$HTTP_PORT>
     ServerName localhost
     DocumentRoot "$WWW_DIR"
@@ -336,7 +394,7 @@ EOF
   } > "$HTTPD_CONF"
 }
 
-gen_vhost() { # dominio
+gen_vhost() { # domain
   load_site "$1"
   local out="$VHOSTS_DIR/$DOMAIN.conf" alias_line="" handler port
   [ -n "$ALIASES" ] && alias_line="    ServerAlias $ALIASES"
@@ -360,14 +418,14 @@ $handler
 
   if [ "$ENABLED" != yes ]; then rm -f "$out"; return 0; fi
   {
-    echo "# generato da devhost per $DOMAIN (PHP $PHP) — modifica $(site_file "$DOMAIN")"
+    echo "# generated by devhost for $DOMAIN (PHP $PHP) — edit $(site_file "$DOMAIN")"
     local shared=""
     [ -n "$NGROK_DOMAIN" ] && [ "$(share_current)" = "$DOMAIN" ] && shared=1
     echo "<VirtualHost *:$HTTP_PORT>"
     echo "    ServerName $DOMAIN"
     [ -n "$alias_line" ] && echo "$alias_line"
     if [ -n "$shared" ]; then
-      echo "    # devhost share: tunnel ngrok attivo"
+      echo "    # devhost share: ngrok tunnel active"
       echo "    ServerAlias $NGROK_DOMAIN"
       echo "    SetEnvIf X-Forwarded-Proto \"^https\$\" HTTPS=on"
     fi
@@ -393,17 +451,18 @@ $handler
 }
 
 gen_index_page() {
-  local s rows=""
+  local s rows="" on off
+  on="$(msg 'enabled')"; off="$(msg 'disabled')"
   for s in $(all_sites); do
     rows="$rows$(load_site "$s"; local scheme=http; [ "$SSL" = yes ] && scheme=https
       printf '<tr><td><a href="%s://%s/">%s</a></td><td>%s</td><td>%s</td><td>%s</td><td><code>%s</code></td></tr>' \
-        "$scheme" "$DOMAIN" "$DOMAIN" "$PHP" "$DB" "$([ "$ENABLED" = yes ] && echo attivo || echo disattivato)" "$ROOT")"
+        "$scheme" "$DOMAIN" "$DOMAIN" "$PHP" "$DB" "$([ "$ENABLED" = yes ] && echo "$on" || echo "$off")" "$ROOT")"
   done
   cat > "$WWW_DIR/index.html" <<EOF
-<!doctype html><html lang="it"><meta charset="utf-8"><title>devhost</title>
+<!doctype html><html lang="$UI_LANG"><meta charset="utf-8"><title>devhost</title>
 <style>body{font:14px -apple-system,system-ui,sans-serif;margin:40px;color:#222}table{border-collapse:collapse}
 td,th{padding:6px 14px;border-bottom:1px solid #ddd;text-align:left}th{color:#666;font-weight:500}code{color:#666}</style>
-<h1>devhost</h1><table><tr><th>Sito</th><th>PHP</th><th>DB</th><th>Stato</th><th>Root</th></tr>$rows</table></html>
+<h1>devhost</h1><table><tr><th>$(msg 'Site')</th><th>PHP</th><th>DB</th><th>$(msg 'Status')</th><th>Root</th></tr>$rows</table></html>
 EOF
 }
 
@@ -420,33 +479,33 @@ rebuild() {
 apache_test() { "$HTTPD_BIN" -t -f "$HTTPD_CONF" 2>&1; }
 
 apache_start() {
-  apache_running && { ok "Apache già attivo"; return 0; }
+  apache_running && { ok 'Apache already running'; return 0; }
   local out
-  out="$(apache_test)" || { err "Configurazione Apache non valida:"; echo "$out" >&2; return 1; }
+  out="$(apache_test)" || { err 'Invalid Apache configuration:'; echo "$out" >&2; return 1; }
   need_sudo_for_ports
   if $SUDO "$HTTPD_BIN" -f "$HTTPD_CONF" -k start; then
     sleep 0.5
-    apache_running && ok "Apache avviato (porte $HTTP_PORT/$HTTPS_PORT)" || { err "Apache non partito: vedi $LOGS_DIR/apache-error.log"; return 1; }
+    apache_running && ok 'Apache started (ports %s/%s)' "$HTTP_PORT" "$HTTPS_PORT" || { err 'Apache did not start: see %s' "$LOGS_DIR/apache-error.log"; return 1; }
   else
-    err "Apache non partito: vedi $LOGS_DIR/apache-error.log"; return 1
+    err 'Apache did not start: see %s' "$LOGS_DIR/apache-error.log"; return 1
   fi
 }
 
 apache_stop() {
-  apache_running || { ok "Apache già fermo"; return 0; }
+  apache_running || { ok 'Apache already stopped'; return 0; }
   need_sudo_for_ports
-  $SUDO "$HTTPD_BIN" -f "$HTTPD_CONF" -k stop && sleep 0.5 && ok "Apache fermato"
+  $SUDO "$HTTPD_BIN" -f "$HTTPD_CONF" -k stop && sleep 0.5 && ok 'Apache stopped'
 }
 
 apache_reload() {
   apache_running || return 0
   local out
-  out="$(apache_test)" || { err "Configurazione Apache non valida, reload annullato:"; echo "$out" >&2; return 1; }
+  out="$(apache_test)" || { err 'Invalid Apache configuration, reload cancelled:'; echo "$out" >&2; return 1; }
   need_sudo_for_ports
-  $SUDO "$HTTPD_BIN" -f "$HTTPD_CONF" -k graceful && ok "Apache ricaricato"
+  $SUDO "$HTTPD_BIN" -f "$HTTPD_CONF" -k graceful && ok 'Apache reloaded'
 }
 
-# Dopo una modifica ai siti: rigenera, avvia le versioni PHP che servono, ricarica Apache
+# After a change to the sites: regenerate, start the PHP versions needed, reload Apache
 apply_changes() {
   rebuild
   if apache_running; then
@@ -461,14 +520,14 @@ apply_changes() {
 }
 
 # ---------------------------------------------------------------- ssl
-ssl_make() { # dominio
+ssl_make() { # domain
   load_site "$1"
-  [ -x "$MKCERT_BIN" ] || die "mkcert non trovato: brew install mkcert nss"
+  [ -x "$MKCERT_BIN" ] || die 'mkcert not found: brew install mkcert nss'
   mkdir -p "$CERTS_DIR"
   local names="$DOMAIN"; [ -n "$ALIASES" ] && names="$names $ALIASES"
   # shellcheck disable=SC2086
   "$MKCERT_BIN" -cert-file "$CERTS_DIR/$DOMAIN.pem" -key-file "$CERTS_DIR/$DOMAIN-key.pem" $names >/dev/null 2>&1 \
-    && ok "Certificato creato per $names" || die "mkcert ha fallito per $DOMAIN"
+    && ok 'Certificate created for %s' "$names" || die 'mkcert failed for %s' "$DOMAIN"
 }
 
 cert_expiry() {
@@ -487,13 +546,13 @@ cmd_ssl() {
   local sub="${1:-}"
   case "$sub" in
     setup)
-      [ -x "$MKCERT_BIN" ] || die "mkcert non trovato: brew install mkcert nss"
-      info "Installo la CA locale di mkcert (macOS chiederà la password)…"
-      "$MKCERT_BIN" -install && ok "CA locale installata: i certificati devhost sono fidati da Safari, Chrome e Firefox" ;;
+      [ -x "$MKCERT_BIN" ] || die 'mkcert not found: brew install mkcert nss'
+      info 'Installing the mkcert local CA (macOS will ask for your password)…'
+      "$MKCERT_BIN" -install && ok 'Local CA installed: devhost certificates are trusted by Safari, Chrome and Firefox' ;;
     renew-all)
       local s; for s in $(all_sites); do ( load_site "$s"; [ "$SSL" = yes ] && ssl_make "$s" ); done
       apache_reload ;;
-    ""|-h|--help) echo "Uso: devhost ssl setup | devhost ssl <dominio> | devhost ssl renew-all" ;;
+    ""|-h|--help) msg 'Usage: devhost ssl setup | devhost ssl <domain> | devhost ssl renew-all'; echo ;;
     *) ssl_make "$sub"; apache_reload ;;
   esac
 }
@@ -512,25 +571,25 @@ hosts_sync() { # [quiet]
   tmp="$(mktemp)"
   awk -v b="$HOSTS_BEGIN" -v e="$HOSTS_END" '$0==b{skip=1;next} $0==e{skip=0;next} !skip{print}' "$HOSTS_FILE" > "$tmp"
   { printf '%s\n' "$HOSTS_BEGIN"; printf '%s' "$block" | sed '/^$/d; s/ *$//'; printf '%s\n' "$HOSTS_END"; } >> "$tmp"
-  if cmp -s "$tmp" "$HOSTS_FILE"; then rm -f "$tmp"; [ -z "$quiet" ] && ok "$HOSTS_FILE già allineato"; return 0; fi
+  if cmp -s "$tmp" "$HOSTS_FILE"; then rm -f "$tmp"; [ -z "$quiet" ] && ok '%s already up to date' "$HOSTS_FILE"; return 0; fi
   if [ -w "$HOSTS_FILE" ]; then cat "$tmp" > "$HOSTS_FILE"
   else
-    [ -n "$quiet" ] && info "Aggiorno $HOSTS_FILE (serve la password di amministratore)"
-    sudo tee "$HOSTS_FILE" < "$tmp" >/dev/null || { rm -f "$tmp"; die "Impossibile scrivere $HOSTS_FILE"; }
-    sudo dscacheutil -flushcache 2>/dev/null; sudo killall -HUP mDNSResponder 2>/dev/null
+    [ -n "$quiet" ] && info 'Updating %s (administrator password needed)' "$HOSTS_FILE"
+    sudo tee "$HOSTS_FILE" < "$tmp" >/dev/null || { rm -f "$tmp"; die 'Cannot write %s' "$HOSTS_FILE"; }
+    sudo sh -c 'dscacheutil -flushcache 2>/dev/null; killall -HUP mDNSResponder 2>/dev/null'
   fi
-  rm -f "$tmp"; ok "$HOSTS_FILE aggiornato"
+  rm -f "$tmp"; ok '%s updated' "$HOSTS_FILE"
 }
 
 # ---------------------------------------------------------------- mysql
-db_var() { local n="${1}_$2"; printf '%s' "${!n:-}"; } # istanza campo
+db_var() { local n="${1}_$2"; printf '%s' "${!n:-}"; } # instance field
 db_check_instance() {
   local i
   for i in $DB_INSTANCES; do [ "$i" = "$1" ] && return 0; done
-  die "Istanza database sconosciuta: $1 (configurate: $DB_INSTANCES)"
+  die 'Unknown database instance: %s (configured: %s)' "$1" "$DB_INSTANCES"
 }
 db_port_open() { nc -z -G 1 127.0.0.1 "$1" >/dev/null 2>&1; }
-db_client_args() { # istanza → argomenti per mysql/mysqldump
+db_client_args() { # instance → arguments for mysql/mysqldump
   local inst="$1" cred="$MYSQL_CRED_DIR/$1.cnf"
   if [ -f "$cred" ]; then printf -- '--defaults-extra-file=%s ' "$cred"; else printf -- '-uroot -p '; fi
   printf -- '-h127.0.0.1 -P%s' "$(db_var "$inst" PORT)"
@@ -540,25 +599,25 @@ db_bin() { printf '%s/%s' "$(db_var "$1" BIN)" "$2"; }
 db_service_start() {
   local inst="$1" plist domain label
   plist="$(db_var "$inst" PLIST)"; domain="$(db_var "$inst" DOMAIN)"; label="$(db_var "$inst" LABEL)"
-  db_port_open "$(db_var "$inst" PORT)" && { ok "$inst già attivo (porta $(db_var "$inst" PORT))"; return 0; }
-  [ -n "$plist" ] || { warn "$inst: nessun servizio configurato, avvialo a mano"; return 1; }
+  db_port_open "$(db_var "$inst" PORT)" && { ok '%s already running (port %s)' "$inst" "$(db_var "$inst" PORT)"; return 0; }
+  [ -n "$plist" ] || { warn '%s: no service configured, start it by hand' "$inst"; return 1; }
   if [ "$domain" = system ]; then
     sudo launchctl bootstrap system "$plist" 2>/dev/null || sudo launchctl kickstart "system/$label"
   else
     launchctl bootstrap "gui/$(id -u)" "$plist" 2>/dev/null || launchctl kickstart "gui/$(id -u)/$label"
   fi
   local i; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do db_port_open "$(db_var "$inst" PORT)" && break; sleep 1; done
-  db_port_open "$(db_var "$inst" PORT)" && ok "$inst avviato (porta $(db_var "$inst" PORT))" || err "$inst non risponde sulla porta $(db_var "$inst" PORT)"
+  db_port_open "$(db_var "$inst" PORT)" && ok '%s started (port %s)' "$inst" "$(db_var "$inst" PORT)" || err '%s is not answering on port %s' "$inst" "$(db_var "$inst" PORT)"
 }
 
 db_service_stop() {
   local inst="$1" domain label
   domain="$(db_var "$inst" DOMAIN)"; label="$(db_var "$inst" LABEL)"
-  db_port_open "$(db_var "$inst" PORT)" || { ok "$inst già fermo"; return 0; }
-  [ -n "$label" ] || { warn "$inst: nessun servizio configurato, fermalo a mano"; return 1; }
+  db_port_open "$(db_var "$inst" PORT)" || { ok '%s already stopped' "$inst"; return 0; }
+  [ -n "$label" ] || { warn '%s: no service configured, stop it by hand' "$inst"; return 1; }
   if [ "$domain" = system ]; then sudo launchctl bootout "system/$label"
   else launchctl bootout "gui/$(id -u)/$label"; fi
-  ok "$inst fermato"
+  ok '%s stopped' "$inst"
 }
 
 cmd_db() {
@@ -580,132 +639,126 @@ cmd_db() {
     login)
       local u pw cred="$MYSQL_CRED_DIR/$on.cnf" tmp
       mkdir -p "$MYSQL_CRED_DIR"; chmod 700 "$MYSQL_CRED_DIR"
-      printf 'Utente MySQL per %s [root]: ' "$on"; read -r u; u="${u:-root}"
-      printf 'Password (non viene mostrata): '; read -rs pw; echo
+      printf '%s ' "$(msg 'MySQL user for %s [root]:' "$on")"; read -r u; u="${u:-root}"
+      printf '%s ' "$(msg 'Password (not shown):')"; read -rs pw; echo
       tmp="$(mktemp "$MYSQL_CRED_DIR/.tmp.XXXXXX")"; chmod 600 "$tmp"
       pw="${pw//\\/\\\\}"; pw="${pw//\"/\\\"}"
       printf '[client]\nuser="%s"\npassword="%s"\n' "$u" "$pw" > "$tmp"
       if "$mysql" --defaults-extra-file="$tmp" -h127.0.0.1 -P"$(db_var "$on" PORT)" -N -e 'SELECT 1' >/dev/null 2>&1; then
         mv "$tmp" "$cred"; chmod 600 "$cred"
-        ok "Credenziali salvate per $on ($cred, leggibile solo da te)"
+        ok 'Credentials saved for %s (%s, readable only by you)' "$on" "$cred"
       else
-        rm -f "$tmp"; die "Accesso a $on non riuscito con l'utente $u: credenziali non salvate"
+        rm -f "$tmp"; die 'Login to %s failed with user %s: credentials not saved' "$on" "$u"
       fi ;;
     logout)
-      rm -f "$MYSQL_CRED_DIR/$on.cnf" && ok "Credenziali di $on rimosse" ;;
+      rm -f "$MYSQL_CRED_DIR/$on.cnf" && ok 'Credentials for %s removed' "$on" ;;
     list)
       "$mysql" $(db_client_args "$on") -N -e "SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ('mysql','sys','information_schema','performance_schema') ORDER BY 1" ;;
     create)
-      [ -n "$name" ] || die "Uso: devhost db create <nome> [--on istanza]"
-      "$mysql" $(db_client_args "$on") -e "CREATE DATABASE \`$name\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci" && ok "Database $name creato su $on" ;;
+      [ -n "$name" ] || die 'Usage: devhost db create <name> [--on instance]'
+      "$mysql" $(db_client_args "$on") -e "CREATE DATABASE \`$name\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci" && ok 'Database %s created on %s' "$name" "$on" ;;
     drop)
-      [ -n "$name" ] || die "Uso: devhost db drop <nome> [--on istanza]"
-      [ -n "$yes" ] || confirm "Eliminare DEFINITIVAMENTE il database $name su $on?" || exit 1
-      "$mysql" $(db_client_args "$on") -e "DROP DATABASE \`$name\`" && ok "Database $name eliminato" ;;
+      [ -n "$name" ] || die 'Usage: devhost db drop <name> [--on instance]'
+      [ -n "$yes" ] || confirm 'PERMANENTLY delete database %s on %s?' "$name" "$on" || exit 1
+      "$mysql" $(db_client_args "$on") -e "DROP DATABASE \`$name\`" && ok 'Database %s deleted' "$name" ;;
     import)
-      [ -n "$name" ] && [ -f "$file" ] || die "Uso: devhost db import <nome> <file.sql|file.sql.gz> [--on istanza]"
+      [ -n "$name" ] && [ -f "$file" ] || die 'Usage: devhost db import <name> <file.sql|file.sql.gz> [--on instance]'
       "$mysql" $(db_client_args "$on") -e "CREATE DATABASE IF NOT EXISTS \`$name\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-      info "Importo $file in $name ($on)…"
+      info 'Importing %s into %s (%s)…' "$file" "$name" "$on"
       case "$file" in
         *.gz) gunzip -c "$file" | "$mysql" $(db_client_args "$on") "$name" ;;
         *)    "$mysql" $(db_client_args "$on") "$name" < "$file" ;;
-      esac && ok "Import completato" ;;
+      esac && ok 'Import completed' ;;
     export)
-      [ -n "$name" ] || die "Uso: devhost db export <nome> [file.sql.gz] [--on istanza]"
+      [ -n "$name" ] || die 'Usage: devhost db export <name> [file.sql.gz] [--on instance]'
       file="${file:-$name-$(date +%Y%m%d-%H%M).sql.gz}"
       "$(db_bin "$on" mysqldump)" $(db_client_args "$on") --single-transaction --routines --triggers --no-tablespaces "$name" \
-        | { case "$file" in *.gz) gzip ;; *) cat ;; esac; } > "$file" && ok "Esportato in $file" ;;
+        | { case "$file" in *.gz) gzip ;; *) cat ;; esac; } > "$file" && ok 'Exported to %s' "$file" ;;
     shell)
       exec "$mysql" $(db_client_args "$on") ${name:+"$name"} ;;
-    *) cat <<EOF
-Uso: devhost db <comando> [--on istanza]   (istanze: $DB_INSTANCES; default $DEFAULT_DB)
-  list                         elenca i database
-  create <nome>                crea un database utf8mb4
-  drop <nome> [--yes]          elimina un database (chiede conferma)
-  import <nome> <file[.gz]>    importa un dump
-  export <nome> [file]         esporta (default nome-data.sql.gz)
-  shell [nome]                 apre il client mysql
-  login                        salva utente e password (verificati) per l'istanza
-  logout                       rimuove le credenziali salvate
-EOF
-    ;;
+    *)
+      msg 'Usage: devhost db <command> [--on instance]   (instances: %s; default %s)' "$DB_INSTANCES" "$DEFAULT_DB"; echo
+      printf '  %-28s %s\n' "list" "$(msg 'list the databases')"
+      printf '  %-28s %s\n' "$(tr_ph 'create <name>')" "$(msg 'create a utf8mb4 database')"
+      printf '  %-28s %s\n' "$(tr_ph 'drop <name> [--yes]')" "$(msg 'delete a database (asks for confirmation)')"
+      printf '  %-28s %s\n' "$(tr_ph 'import <name> <file[.gz]>')" "$(msg 'import a dump')"
+      printf '  %-28s %s\n' "$(tr_ph 'export <name> [file]')" "$(msg 'export (default name-date.sql.gz)')"
+      printf '  %-28s %s\n' "$(tr_ph 'shell [name]')" "$(msg 'open the mysql client')"
+      printf '  %-28s %s\n' "login" "$(msg 'save user and password (verified) for the instance')"
+      printf '  %-28s %s\n' "logout" "$(msg 'remove the saved credentials')" ;;
   esac
 }
 
-# ---------------------------------------------------------------- comandi
+# ---------------------------------------------------------------- commands
 cmd_init() {
   mkdir -p "$SITES_DIR" "$VHOSTS_DIR" "$FPM_DIR" "$CERTS_DIR" "$LOGS_DIR" "$RUN_DIR" "$WWW_DIR" "$MYSQL_CRED_DIR"
   chmod 700 "$MYSQL_CRED_DIR"
   if [ -f "$CONFIG_FILE" ]; then
-    ok "Configurazione esistente mantenuta: $CONFIG_FILE"
+    ok 'Existing configuration kept: %s' "$CONFIG_FILE"
   else
     cat > "$CONFIG_FILE" <<'EOF'
-# devhost — configurazione generale. Dopo una modifica: devhost rebuild && devhost restart
+# devhost — general configuration. After a change: devhost rebuild && devhost restart
 
 DEFAULT_TLD="local"
 DEFAULT_PHP="8.4"
 DEFAULT_DB="mysql84"
 
-# Apache (brew). Porte < 1024 → avvio con sudo
+# Interface language: en | it | auto (follows the system language)
+UI_LANG="auto"
+
+# Apache (brew). Ports < 1024 → started with sudo
 HTTP_PORT=80
 HTTPS_PORT=443
-SSL_REDIRECT=no                  # yes = http:// reindirizza a https://
+SSL_REDIRECT=no                  # yes = http:// redirects to https://
 
-# PHP-FPM: porta = PHP_FPM_BASE_PORT + versione (8.3 → 9083)
+# PHP-FPM: port = PHP_FPM_BASE_PORT + version (8.3 → 9083)
 PHP_FPM_BASE_PORT=9000
 PHP_FPM_MODE="ondemand"          # ondemand | dynamic
 PHP_FPM_IDLE_TIMEOUT="10s"
 PHP_FPM_MAX_CHILDREN=10
 REQUEST_TIMEOUT=600
 
-# Database. MySQL 5.6 resta su MAMP PRO (3306): devhost non lo tocca
-DB_INSTANCES="mysql80 mysql84"
+# MySQL instances: one block per instance (port, binaries folder, launchd service)
+DB_INSTANCES="mysql84"
 
-mysql80_PORT=3307
-mysql80_BIN="/usr/local/mysql/bin"
-mysql80_PLIST="/Library/LaunchDaemons/com.oracle.oss.mysql.mysqld.plist"
-mysql80_LABEL="com.oracle.oss.mysql.mysqld"
-mysql80_DOMAIN="system"          # servizio di sistema (sudo)
+mysql84_PORT=3306
+mysql84_BIN="/usr/local/mysql/bin"
+mysql84_PLIST="/Library/LaunchDaemons/com.oracle.oss.mysql.mysqld.plist"
+mysql84_LABEL="com.oracle.oss.mysql.mysqld"
+mysql84_DOMAIN="system"          # system = LaunchDaemon (sudo), user = LaunchAgent
 
-mysql84_PORT=3308
-mysql84_BIN="$HOME/mysql-8.4/bin"
-mysql84_PLIST="$HOME/Library/LaunchAgents/com.mysql.84.plist"
-mysql84_LABEL="com.mysql.84"
-mysql84_DOMAIN="user"
-
-# Comportamento
-MANAGE_HOSTS=yes                 # gestisce un blocco dedicato in /etc/hosts
-HOSTS_IPV6=yes                   # aggiunge anche ::1 (evita il ritardo dei .local)
-WRITE_PHP_VERSION_FILE=yes       # scrive .php-version nel progetto (per il terminale)
+# Behaviour
+MANAGE_HOSTS=yes                 # manages a dedicated block in /etc/hosts
+HOSTS_IPV6=yes                   # also adds ::1 (avoids the .local lookup delay)
+WRITE_PHP_VERSION_FILE=yes       # writes .php-version in the project (for the terminal)
 EDITOR_CMD="open -t"
 
-# Email: PHP consegna tutto a Mailpit (nessuna email esce dal Mac)
+# Email: PHP hands everything to Mailpit (no email leaves the Mac)
 MAIL_CATCH=yes
 MAIL_SMTP_PORT=1025
 MAIL_UI_PORT=8025
 
-# Tunnel pubblico (devhost share): dominio statico di ngrok
+# Public tunnel (devhost share): ngrok static domain
 NGROK_DOMAIN=""
 EOF
-    ok "Creato $CONFIG_FILE"
+    ok 'Created %s' "$CONFIG_FILE"
   fi
   load_config
   rebuild
-  ok "devhost pronto in $DEVHOST_HOME"
+  ok 'devhost ready in %s' "$DEVHOST_HOME"
   echo
-  echo "Prossimi passi:"
-  echo "  devhost ssl setup            # una volta: rende fidati i certificati"
-  echo "  devhost add sito.local --root ~/progetto --php 8.4"
-  echo "  devhost start"
-  echo "  eval \"\$(devhost shell-init)\"  # nel ~/.zshrc: PHP per cartella nel terminale"
+  msg 'Next steps:'; echo
+  printf '  %-29s # %s\n' "devhost ssl setup" "$(msg 'once: makes the certificates trusted')"
+  printf '  %s\n' "devhost add site.local --root ~/project --php 8.4" "devhost start"
+  printf '  %-29s # %s\n' "eval \"\$(devhost shell-init)\"" "$(msg 'in ~/.zshrc: per-folder PHP in the terminal')"
 }
 
 cmd_add() {
   local domain="${1:-}"; shift || true
-  [ -n "$domain" ] || die "Uso: devhost add <dominio> --root <path> [--php X.Y] [--db istanza] [--alias a,b] [--project dir] [--no-ssl]"
+  [ -n "$domain" ] || die 'Usage: devhost add <domain> --root <path> [--php X.Y] [--db instance] [--alias a,b] [--project dir] [--no-ssl]'
   [[ "$domain" == *.* ]] || domain="$domain.$DEFAULT_TLD"
-  valid_domain "$domain" || die "Dominio non valido: $domain"
-  [ -f "$(site_file "$domain")" ] && die "Il sito $domain esiste già (usa devhost edit o devhost remove)"
+  valid_domain "$domain" || die 'Invalid domain: %s' "$domain"
+  [ -f "$(site_file "$domain")" ] && die 'Site %s already exists (use devhost edit or devhost remove)' "$domain"
   local root="" php="$DEFAULT_PHP" db="$DEFAULT_DB" aliases="" ssl=yes project=""
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -715,18 +768,18 @@ cmd_add() {
       --alias|--aliases) aliases="$(echo "$2" | tr ',' ' ')"; shift 2 ;;
       --project) project="$2"; shift 2 ;;
       --no-ssl) ssl=no; shift ;;
-      *) die "Opzione sconosciuta: $1" ;;
+      *) die 'Unknown option: %s' "$1" ;;
     esac
   done
-  [ -n "$root" ] || die "Manca --root <cartella pubblica del sito>"
-  [ -d "$root" ] || die "Cartella non trovata: $root"
+  [ -n "$root" ] || die 'Missing --root <public folder of the site>'
+  [ -d "$root" ] || die 'Folder not found: %s' "$root"
   root="$(cd "$root" && pwd -P)"
   if [ -z "$project" ]; then
     case "${root##*/}" in pub|public|web|htdocs|public_html|www) project="${root%/*}" ;; *) project="$root" ;; esac
   fi
   php_check_usable "$php" || exit 1
   local a; for a in $aliases; do
-    valid_domain "$a" && [[ ! "$a" =~ ^[0-9.]+$ ]] || die "Alias non valido: $a (forse volevi --php $a?)"
+    valid_domain "$a" && [[ ! "$a" =~ ^[0-9.]+$ ]] || die 'Invalid alias: %s (did you mean --php %s?)' "$a" "$a"
   done
 
   cat > "$(site_file "$domain")" <<EOF
@@ -739,14 +792,14 @@ DB="$db"
 SSL=$ssl
 ENABLED=yes
 
-# Righe extra inserite nel vhost, es.:
+# Extra lines added to the vhost, e.g.:
 # EXTRA_APACHE="SetEnv MAGE_MODE developer"
 EOF
-  ok "Sito $domain creato (PHP $php)"
+  ok 'Site %s created (PHP %s)' "$domain" "$php"
   [ "$ssl" = yes ] && ssl_make "$domain"
   if [ "$WRITE_PHP_VERSION_FILE" = yes ] && [ -w "$project" ]; then
     if [ -n "${DEVHOST_BATCH:-}" ] && [ -f "$project/.php-version" ]; then :
-    else echo "$php" > "$project/.php-version"; ok "Scritto $project/.php-version"; fi
+    else echo "$php" > "$project/.php-version"; ok 'Wrote %s' "$project/.php-version"; fi
   fi
   [ -n "${DEVHOST_BATCH:-}" ] && return 0
   apply_changes
@@ -757,22 +810,22 @@ EOF
 
 cmd_remove() {
   local domain="${1:-}" keep=""
-  [ -n "$domain" ] || die "Uso: devhost remove <dominio> [--keep-cert]"
+  [ -n "$domain" ] || die 'Usage: devhost remove <domain> [--keep-cert]'
   [ "${2:-}" = "--keep-cert" ] && keep=1
-  [ -f "$(site_file "$domain")" ] || die "Sito non trovato: $domain"
+  [ -f "$(site_file "$domain")" ] || die 'Site not found: %s' "$domain"
   rm -f "$(site_file "$domain")" "$VHOSTS_DIR/$domain.conf"
   [ -z "$keep" ] && rm -f "$CERTS_DIR/$domain.pem" "$CERTS_DIR/$domain-key.pem"
-  ok "Sito $domain rimosso (file del progetto e database non toccati)"
+  ok 'Site %s removed (project files and databases untouched)' "$domain"
   apply_changes
 }
 
-# ---------------------------------------------------------------- import MAMP PRO
+# ---------------------------------------------------------------- MAMP PRO import
 MAMP_SETTINGS="${MAMP_SETTINGS:-$HOME/Library/Application Support/appsolute/MAMP PRO/settings6.plist}"
 
-# Legge settings6.plist (archivio NSKeyedArchiver) → righe "nome|root|ssl|alias|php"
+# Reads settings6.plist (NSKeyedArchiver archive) → lines "name|root|ssl|aliases|php"
 mamp_hosts_tsv() {
-  command -v python3 >/dev/null 2>&1 || die "Per leggere la configurazione di MAMP PRO serve python3 (xcode-select --install)"
-  [ -f "$MAMP_SETTINGS" ] || die "Configurazione MAMP PRO non trovata: $MAMP_SETTINGS"
+  command -v python3 >/dev/null 2>&1 || die 'Reading the MAMP PRO configuration needs python3 (xcode-select --install)'
+  [ -f "$MAMP_SETTINGS" ] || die 'MAMP PRO configuration not found: %s' "$MAMP_SETTINGS"
   python3 -I -c '
 import plistlib, sys
 d = plistlib.load(open(sys.argv[1], "rb")); objs = d["$objects"]
@@ -789,7 +842,7 @@ root = res(list(d["$top"].values())[0])
 for h in root.get("virtualHosts", []):
     pv = (h.get("phpVersion") or {}).get("versionString", "") or ""
     al = " ".join(a if isinstance(a, str) else (a or {}).get("name", "") for a in (h.get("serverAliases") or []))
-    # separatore "|" (non uno spazio): con IFS di spazi bash fonderebbe i campi vuoti
+    # "|" separator (not a space): with a whitespace IFS bash would merge empty fields
     print("|".join([h.get("serverName", ""), h.get("documentRoot", ""), "yes" if h.get("ssl") else "no", al.strip(), ".".join(pv.split(".")[:2])]))
 ' "$MAMP_SETTINGS"
 }
@@ -802,46 +855,48 @@ cmd_import_mamp() {
       --php) php="$2"; shift 2 ;;
       --db) db="$2"; shift 2 ;;
       --only) only=" $(echo "$2" | tr ',' ' ') "; shift 2 ;;
-      *) die "Uso: devhost import-mamp [--dry-run] [--php X.Y] [--db istanza] [--only a.local,b.local]" ;;
+      *) die 'Usage: devhost import-mamp [--dry-run] [--php X.Y] [--db instance] [--only a.local,b.local]' ;;
     esac
   done
   php="${php:-$DEFAULT_PHP}"
   [ -n "$dry" ] || php_check_usable "$php" || exit 1
   local tsv; tsv="$(mamp_hosts_tsv)" || exit 1
   local name root mssl aliases mphp n_new=0 n_skip=0 n_err=0 status
-  printf "${C_B}%-38s %-10s %s${C_0}\n" SITO ESITO DETTAGLIO
+  local w_skip w_import w_imported w_error
+  w_skip="$(msg 'skipped')"; w_import="$(msg 'import')"; w_imported="$(msg 'imported')"; w_error="$(msg 'error')"
+  printf "${C_B}%-38s %-10s %s${C_0}\n" "$(msg 'SITE')" "$(msg 'RESULT')" "$(msg 'DETAILS')"
   while IFS='|' read -r name root mssl aliases mphp; do
     [ -n "$name" ] || continue
     if [ -n "$only" ] && [[ "$only" != *" $name "* ]]; then continue; fi
     status=""
-    if [ "$name" = localhost ] || [[ "$name" == localhost.* ]]; then status="saltato|host predefinito di MAMP"
-    elif ! valid_domain "$name"; then status="saltato|nome non valido"
-    elif [ -f "$(site_file "$name")" ]; then status="saltato|già presente in devhost"
-    elif [ ! -d "$root" ] || [[ "$root" == *MISSING_DOCUMENT_ROOT* ]]; then status="saltato|cartella mancante: ${root/#$HOME/~}"
+    if [ "$name" = localhost ] || [[ "$name" == localhost.* ]]; then status="$(msg 'MAMP default host')"
+    elif ! valid_domain "$name"; then status="$(msg 'invalid name')"
+    elif [ -f "$(site_file "$name")" ]; then status="$(msg 'already in devhost')"
+    elif [ ! -d "$root" ] || [[ "$root" == *MISSING_DOCUMENT_ROOT* ]]; then status="$(msg 'missing folder: %s' "${root/#$HOME/~}")"
     fi
     if [ -n "$status" ]; then
-      printf "%-38s ${C_DIM}%-10s %s${C_0}\n" "$name" "${status%%|*}" "${status#*|}"; n_skip=$((n_skip+1)); continue
+      printf "%-38s ${C_DIM}%-10s %s${C_0}\n" "$name" "$w_skip" "$status"; n_skip=$((n_skip+1)); continue
     fi
     local note="${root/#$HOME/~}"
-    [[ "$name" == *.local ]] || note="$note  ${C_YEL}(dominio non .local: in locale sostituisce quello reale)${C_0}"
+    [[ "$name" == *.local ]] || note="$note  ${C_YEL}$(msg '(not a .local domain: locally it replaces the real one)')${C_0}"
     if [ -n "$dry" ]; then
-      printf "%-38s ${C_GRN}%-10s${C_0} %s\n" "$name" "importa" "$note"; n_new=$((n_new+1)); continue
+      printf "%-38s ${C_GRN}%-10s${C_0} %s\n" "$name" "$w_import" "$note"; n_new=$((n_new+1)); continue
     fi
     local add_args=(--root "$root" --php "$php" --db "$db")
     [ -n "$aliases" ] && add_args+=(--alias "$(echo "$aliases" | tr ' ' ',')")
     if ( DEVHOST_BATCH=1 cmd_add "$name" "${add_args[@]}" ) >/dev/null 2>"$RUN_DIR/import.err"; then
-      printf "%-38s ${C_GRN}%-10s${C_0} %s\n" "$name" "importato" "$note"; n_new=$((n_new+1))
+      printf "%-38s ${C_GRN}%-10s${C_0} %s\n" "$name" "$w_imported" "$note"; n_new=$((n_new+1))
     else
-      printf "%-38s ${C_RED}%-10s${C_0} %s\n" "$name" "errore" "$(tail -1 "$RUN_DIR/import.err" | sed 's/\x1b\[[0-9;]*m//g')"; n_err=$((n_err+1))
+      printf "%-38s ${C_RED}%-10s${C_0} %s\n" "$name" "$w_error" "$(tail -1 "$RUN_DIR/import.err" | sed 's/\x1b\[[0-9;]*m//g')"; n_err=$((n_err+1))
     fi
   done <<< "$tsv"
   echo
   if [ -n "$dry" ]; then
-    info "Prova senza modifiche: $n_new da importare, $n_skip saltati. Tutti useranno PHP $php e il database $db."
-    info "Per importare davvero: devhost import-mamp --php $php"
+    info 'Dry run, nothing changed: %s to import, %s skipped. All will use PHP %s and database %s.' "$n_new" "$n_skip" "$php" "$db"
+    info 'To import for real: devhost import-mamp --php %s' "$php"
     return 0
   fi
-  ok "Importati $n_new siti, $n_skip saltati, $n_err errori"
+  ok 'Imported %s sites, %s skipped, %s errors' "$n_new" "$n_skip" "$n_err"
   [ "$n_new" -gt 0 ] && apply_changes
   return 0
 }
@@ -850,7 +905,7 @@ cmd_import_mamp() {
 SHARE_FILE="$RUN_DIR/share"
 share_current() { [ -f "$SHARE_FILE" ] && cat "$SHARE_FILE"; return 0; }
 
-share_app_type() { # cartella progetto → magento | wordpress | moodle | ""
+share_app_type() { # project folder → magento | wordpress | moodle | ""
   local p="$1"
   if [ -f "$p/bin/magento" ] && [ -f "$p/app/etc/env.php" ]; then echo magento
   elif [ -f "$p/wp-config.php" ]; then echo wordpress
@@ -859,7 +914,7 @@ share_app_type() { # cartella progetto → magento | wordpress | moodle | ""
   fi
 }
 
-share_hints() { # dominio
+share_hints() { # domain
   local url="https://$NGROK_DOMAIN" app php m cur_u cur_s
   load_site "$1"
   app="$(share_app_type "$PROJECT_DIR")"
@@ -871,91 +926,90 @@ share_hints() { # dominio
       cur_u="$(cd "$PROJECT_DIR" && "$php" bin/magento config:show web/unsecure/base_url 2>/dev/null)"
       cur_s="$(cd "$PROJECT_DIR" && "$php" bin/magento config:show web/secure/base_url 2>/dev/null)"
       section "$C_YEL" "Magento: base URL"
-      echo "  Il base URL è salvato nel database: va cambiato per tutta la durata del tunnel."
-      echo "  ${C_B}Prima:${C_0}"
+      echo "  $(msg 'The base URL is stored in the database: it must be changed for as long as the tunnel is open.')"
+      echo "  ${C_B}$(msg 'Before:')${C_0}"
       echo "    $m config:set web/unsecure/base_url $url/"
       echo "    $m config:set web/secure/base_url $url/"
       echo "    $m cache:flush"
-      echo "  ${C_B}Dopo (ripristino):${C_0}"
+      echo "  ${C_B}$(msg 'After (restore):')${C_0}"
       echo "    $m config:set web/unsecure/base_url ${cur_u:-http://$DOMAIN/}"
       echo "    $m config:set web/secure/base_url ${cur_s:-https://$DOMAIN/}"
       echo "    $m cache:flush"
-      [ -n "$cur_u$cur_s" ] || echo "  ${C_DIM}(valori attuali non letti: controlla con bin/magento config:show web)${C_0}" ;;
+      [ -n "$cur_u$cur_s" ] || hnote '(current values not read: check with bin/magento config:show web)' ;;
     wordpress)
       section "$C_YEL" "WordPress: base URL"
-      echo "  Aggiungi a wp-config.php, prima di \"That's all, stop editing\". Vale solo per il tunnel,"
-      echo "  quindi puoi anche lasciarlo lì:"
+      echo "  $(msg 'Add to wp-config.php, before "That'\''s all, stop editing". It only applies to the tunnel,')"
+      echo "  $(msg 'so you can leave it there:')"
       echo "    ${C_CYN}if ((\$_SERVER['HTTP_HOST'] ?? '') === '$NGROK_DOMAIN') {"
       echo "        define('WP_HOME', '$url');"
       echo "        define('WP_SITEURL', '$url');"
       echo "    }${C_0}"
       grep -qE "define\(\s*'MULTISITE'\s*,\s*true" "$PROJECT_DIR/wp-config.php" 2>/dev/null && \
-        warn "Questo WordPress è multisite: gli indirizzi dei sottositi sono nel database e non si cambiano così." ;;
+        warn 'This WordPress is a multisite: subsite addresses are in the database and cannot be changed this way.' ;;
     moodle)
       section "$C_YEL" "Moodle: wwwroot"
-      echo "  In config.php, subito dopo la riga \$CFG->wwwroot = ...:"
+      echo "  $(msg 'In config.php, right after the line $CFG->wwwroot = ...:')"
       echo "    ${C_CYN}if ((\$_SERVER['HTTP_HOST'] ?? '') === '$NGROK_DOMAIN') { \$CFG->wwwroot = '$url'; }${C_0}" ;;
     *)
-      echo "  ${C_DIM}Applicazione non riconosciuta: se usa un indirizzo assoluto, impostalo su $url${C_0}" ;;
+      hnote 'Application not recognized: if it uses an absolute address, set it to %s' "$url" ;;
   esac
 }
 
-share_on() {  # attiva il vhost per il dominio ngrok
+share_on() {  # enables the vhost for the ngrok domain
   echo "$1" > "$SHARE_FILE"; rebuild; apache_reload >/dev/null
 }
 share_off() {
   [ -f "$SHARE_FILE" ] || return 0
   rm -f "$SHARE_FILE"; rebuild; apache_reload >/dev/null
-  ok "Tunnel chiuso: $(share_current_name_cache) non è più pubblico"
+  ok 'Tunnel closed: %s is no longer public' "${SHARE_SITE:-$(msg 'the site')}"
 }
-share_current_name_cache() { printf '%s' "${SHARE_SITE:-il sito}"; }
 
 cmd_share() {
   local a="${1:-}"
   case "$a" in
     "")
-      section "$C_YEL" "Condivisione con ngrok"
-      echo "  ${C_CYN}dominio ngrok:${C_0} ${NGROK_DOMAIN:-${C_DIM}non impostato (devhost share url <indirizzo>)${C_0}}"
+      section "$C_YEL" "Sharing with ngrok"
+      echo "  ${C_CYN}$(msg 'ngrok domain:')${C_0} ${NGROK_DOMAIN:-${C_DIM}$(msg 'not set (devhost share url <address>)')${C_0}}"
       if [ -n "$(share_current)" ]; then
-        echo "  ${C_CYN}condiviso ora:${C_0} $(share_current)"
+        echo "  ${C_CYN}$(msg 'shared now:')${C_0} $(share_current)"
         [ -f "$RUN_DIR/share-hints.txt" ] && { echo; cat "$RUN_DIR/share-hints.txt"; }
-      else echo "  ${C_CYN}condiviso ora:${C_0} ${C_DIM}nessun sito${C_0}"; fi
+      else echo "  ${C_CYN}$(msg 'shared now:')${C_0} ${C_DIM}$(msg 'no site')${C_0}"; fi
       echo
-      echo "${C_DIM}Uso: devhost share <dominio> | share url <indirizzo> | share stop${C_0}" ;;
+      echo "${C_DIM}$(tr_ph "$(msg 'Usage: devhost share <domain> | share url <address> | share stop')")${C_0}" ;;
     url)
       local u="${2:-}"; u="${u#https://}"; u="${u#http://}"; u="${u%%/*}"
-      valid_domain "$u" || die "Uso: devhost share url <indirizzo ngrok>, es. devhost share url https://nome.ngrok-free.dev"
+      valid_domain "$u" || die 'Usage: devhost share url <ngrok address>, e.g. devhost share url https://name.ngrok-free.dev'
       set_kv "$CONFIG_FILE" NGROK_DOMAIN "$u"
-      ok "Dominio ngrok salvato: https://$u" ;;
+      ok 'ngrok domain saved: https://%s' "$u" ;;
     stop)
       SHARE_SITE="$(share_current)"; share_off
       pkill -f "ngrok http .*--url https://$NGROK_DOMAIN" 2>/dev/null; return 0 ;;
-    -h|--help) echo "Uso: devhost share <dominio> | share url <indirizzo> | share stop" ;;
+    -h|--help) msg 'Usage: devhost share <domain> | share url <address> | share stop'; echo ;;
     *)
       local d="$a"
-      [ -f "$(site_file "$d")" ] || die "Sito non trovato: $d"
-      [ -n "$NGROK_DOMAIN" ] || die "Dominio ngrok non impostato: devhost share url <indirizzo>"
-      command -v ngrok >/dev/null 2>&1 || die "ngrok non trovato: brew install ngrok"
-      apache_running || die "Apache non è attivo: devhost start"
-      [ -z "$(share_current)" ] || [ "$(share_current)" = "$d" ] || die "Stai già condividendo $(share_current): chiudi prima con devhost share stop"
+      [ -f "$(site_file "$d")" ] || die 'Site not found: %s' "$d"
+      [ -n "$NGROK_DOMAIN" ] || die 'ngrok domain not set: devhost share url <address>'
+      command -v ngrok >/dev/null 2>&1 || die 'ngrok not found: brew install ngrok'
+      apache_running || die 'Apache is not running: devhost start'
+      [ -z "$(share_current)" ] || [ "$(share_current)" = "$d" ] || die 'You are already sharing %s: close it first with devhost share stop' "$(share_current)"
       load_site "$d"
-      [ "$ENABLED" = yes ] || die "Il sito $d è disattivato"
+      [ "$ENABLED" = yes ] || die 'Site %s is disabled' "$d"
       SHARE_SITE="$d"
       need_sudo_for_ports
       share_on "$d"
       trap 'echo; share_off' EXIT
       trap 'exit 130' INT TERM
       echo
-      section "$C_GRN" "Tunnel per $d"
-      echo "  ${C_CYN}indirizzo pubblico:${C_0} ${C_B}https://$NGROK_DOMAIN${C_0}"
-      echo "  ${C_CYN}sito locale:${C_0}        http://$d (PHP $PHP)"
+      section "$C_GRN" "$(msg 'Tunnel for %s' "$d")"
+      echo "  ${C_CYN}$(msg 'public address:')${C_0} ${C_B}https://$NGROK_DOMAIN${C_0}"
+      echo "  ${C_CYN}$(msg 'local site:')${C_0}     http://$d (PHP $PHP)"
       echo
       share_hints "$d" | tee "$RUN_DIR/share-hints.txt"
       echo
-      echo "${C_DIM}Questi comandi restano visibili con: devhost share${C_0}"
-      echo "${C_DIM}Ctrl-C per chiudere il tunnel: devhost ripristina da solo la configurazione di Apache.${C_0}"
+      echo "${C_DIM}$(msg 'These commands stay visible with: devhost share')${C_0}"
+      echo "${C_DIM}$(msg 'Ctrl-C closes the tunnel: devhost restores the Apache configuration by itself.')${C_0}"
       if [ -t 0 ]; then
-        printf '\n%s' "${C_B}Premi Invio per avviare ngrok${C_0} (Ctrl-C per annullare)… "
+        printf '\n%s' "${C_B}$(msg 'Press Enter to start ngrok')${C_0} $(msg '(Ctrl-C to cancel)…') "
         read -r _
       fi
       ngrok http "$HTTP_PORT" --url "https://$NGROK_DOMAIN" ;;
@@ -964,8 +1018,8 @@ cmd_share() {
 
 cmd_list() {
   local s
-  section "$C_BLU" "Siti ($(all_sites | wc -l | tr -d ' '))"
-  printf "${C_DIM}%-34s %-5s %-8s %-4s %-6s %s${C_0}\n" DOMINIO PHP DB SSL STATO ROOT
+  section "$C_BLU" "$(msg 'Sites (%s)' "$(all_sites | wc -l | tr -d ' ')")"
+  printf "${C_DIM}%-34s %-5s %-8s %-4s %-6s %s${C_0}\n" "$(msg 'DOMAIN')" PHP DB SSL "$(msg 'STATE')" ROOT
   for s in $(all_sites); do
     ( load_site "$s"
       local st="on"; [ "$ENABLED" = yes ] || st="off"
@@ -974,42 +1028,48 @@ cmd_list() {
   done
 }
 
+info_row() { printf "  ${C_CYN}%-11s${C_0} %s\n" "$(msg "$1")" "$2"; }
+
 cmd_info() {
-  local d="${1:-}"; [ -n "$d" ] || die "Uso: devhost info <dominio>"
+  local d="${1:-}"; [ -n "$d" ] || die 'Usage: devhost info <domain>'
   load_site "$d"
+  local fpm lvl st
+  fpm="$(fpm_running "$PHP" && msg 'running' || msg 'stopped')"
+  if [ -n "$PHP_LEVEL" ]; then lvl="$PHP_LEVEL ($(msg 'custom'))"; else lvl="$(php_version_level "$PHP") ($(msg 'from the PHP version'))"; fi
+  st="$([ "$ENABLED" = yes ] && msg 'enabled' || msg 'disabled')"
   section "$C_BLU" "$DOMAIN"
-  echo "  ${C_CYN}alias:${C_0}     ${ALIASES:--}"
-  echo "  ${C_CYN}root:${C_0}      $ROOT"
-  echo "  ${C_CYN}progetto:${C_0}  $PROJECT_DIR"
-  echo "  ${C_CYN}php:${C_0}       $PHP (FPM porta $(php_port "$PHP"), $(fpm_running "$PHP" && echo attivo || echo fermo))"
-  echo "  ${C_CYN}errori:${C_0}    ${PHP_LEVEL:-$(php_version_level "$PHP")} ($( [ -n "$PHP_LEVEL" ] && echo "personalizzato" || echo "della versione PHP"))"
-  echo "  ${C_CYN}database:${C_0}  $DB (porta $(db_var "$DB" PORT))"
-  echo "  ${C_CYN}ssl:${C_0}       $SSL (scadenza $(cert_expiry "$DOMAIN"))"
-  echo "  ${C_CYN}stato:${C_0}     $([ "$ENABLED" = yes ] && echo attivo || echo disattivato)"
-  echo "  ${C_CYN}config:${C_0}    $(site_file "$DOMAIN")"
-  echo "  ${C_CYN}vhost:${C_0}     $VHOSTS_DIR/$DOMAIN.conf"
-  echo "  ${C_CYN}log:${C_0}       $LOGS_DIR/$DOMAIN-error.log"
+  info_row 'aliases:'  "${ALIASES:--}"
+  info_row 'root:'     "$ROOT"
+  info_row 'project:'  "$PROJECT_DIR"
+  info_row 'php:'      "$PHP ($(msg 'FPM port %s, %s' "$(php_port "$PHP")" "$fpm"))"
+  info_row 'errors:'   "$lvl"
+  info_row 'database:' "$DB ($(msg 'port %s' "$(db_var "$DB" PORT)"))"
+  info_row 'ssl:'      "$SSL ($(msg 'expires %s' "$(cert_expiry "$DOMAIN")"))"
+  info_row 'state:'    "$st"
+  info_row 'config:'   "$(site_file "$DOMAIN")"
+  info_row 'vhost:'    "$VHOSTS_DIR/$DOMAIN.conf"
+  info_row 'log:'      "$LOGS_DIR/$DOMAIN-error.log"
 }
 
 cmd_edit() {
-  local d="${1:-}"; [ -n "$d" ] || die "Uso: devhost edit <dominio>"
-  [ -f "$(site_file "$d")" ] || die "Sito non trovato: $d"
+  local d="${1:-}"; [ -n "$d" ] || die 'Usage: devhost edit <domain>'
+  [ -f "$(site_file "$d")" ] || die 'Site not found: %s' "$d"
   # shellcheck disable=SC2086
   $EDITOR_CMD "$(site_file "$d")"
-  info "Dopo aver salvato lancia: devhost rebuild"
+  info 'After saving, run: devhost rebuild'
 }
 
-cmd_toggle() { # enable|disable dominio
-  local d="${2:-}"; [ -n "$d" ] || die "Uso: devhost $1 <dominio>"
-  [ -f "$(site_file "$d")" ] || die "Sito non trovato: $d"
+cmd_toggle() { # enable|disable domain
+  local d="${2:-}"; [ -n "$d" ] || die 'Usage: devhost %s <domain>' "$1"
+  [ -f "$(site_file "$d")" ] || die 'Site not found: %s' "$d"
   set_kv "$(site_file "$d")" ENABLED "$([ "$1" = enable ] && echo yes || echo no)"
-  ok "Sito $d $([ "$1" = enable ] && echo attivato || echo disattivato)"
+  if [ "$1" = enable ]; then ok 'Site %s enabled' "$d"; else ok 'Site %s disabled' "$d"; fi
   apply_changes
 }
 
 # ---------------------------------------------------------------- xdebug
 xdebug_dir() { printf '%s/etc/php/%s/conf.d' "$BREW_PREFIX" "$1"; }
-# file che carica l'estensione (es. 20-xdebug.ini), anche se spento (.off); escluso il nostro 99-devhost-xdebug.ini
+# file that loads the extension (e.g. 20-xdebug.ini), also when off (.off); our 99-devhost-xdebug.ini excluded
 xdebug_ext_file() {
   local f
   for f in "$(xdebug_dir "$1")"/*xdebug.ini "$(xdebug_dir "$1")"/*xdebug.ini.off; do
@@ -1022,14 +1082,14 @@ xdebug_ext_file() {
 xdebug_installed() { xdebug_ext_file "$1" >/dev/null; }
 xdebug_on() { local f; f="$(xdebug_ext_file "$1")" && [[ "$f" != *.off ]]; }
 
-xdebug_settings() { # Xdebug 3 per PHP >= 7.2, Xdebug 2 per le versioni precedenti
+xdebug_settings() { # Xdebug 3 for PHP >= 7.2, Xdebug 2 for older versions
   local v="$1"
   if [ "${v%%.*}" -gt 7 ] || { [ "${v%%.*}" -eq 7 ] && [ "${v#*.}" -ge 2 ]; }; then
-    printf '%s\n' "; devhost: Xdebug 3, si attiva con il trigger (estensione del browser o XDEBUG_SESSION)" \
+    printf '%s\n' "; devhost: Xdebug 3, activated by the trigger (browser extension or XDEBUG_SESSION)" \
       "xdebug.mode = debug,develop" "xdebug.start_with_request = trigger" \
       "xdebug.client_host = 127.0.0.1" "xdebug.client_port = 9003"
   else
-    printf '%s\n' "; devhost: Xdebug 2, si attiva con il trigger (estensione del browser o XDEBUG_SESSION_START)" \
+    printf '%s\n' "; devhost: Xdebug 2, activated by the trigger (browser extension or XDEBUG_SESSION_START)" \
       "xdebug.remote_enable = 1" "xdebug.remote_autostart = 0" \
       "xdebug.remote_host = 127.0.0.1" "xdebug.remote_port = 9003"
   fi
@@ -1038,49 +1098,49 @@ xdebug_settings() { # Xdebug 3 per PHP >= 7.2, Xdebug 2 per le versioni preceden
 cmd_php_xdebug() {
   local v="${1:-}" act="${2:-}" d
   if [ -z "$v" ]; then
-    section "$C_MAG" "Xdebug per versione PHP"
+    section "$C_MAG" "Xdebug by PHP version"
     for v in $(php_installed_versions); do
       [ -n "$(php_real "$v")" ] || continue
-      if xdebug_on "$v"; then printf "  %-6s ${C_GRN}acceso${C_0}\n" "$v"
-      elif xdebug_installed "$v"; then printf "  %-6s spento\n" "$v"
-      else printf "  %-6s ${C_DIM}non installato${C_0}\n" "$v"; fi
+      if xdebug_on "$v"; then printf "  %-6s ${C_GRN}%s${C_0}\n" "$v" "$(msg 'on')"
+      elif xdebug_installed "$v"; then printf "  %-6s %s\n" "$v" "$(msg 'off')"
+      else printf "  %-6s ${C_DIM}%s${C_0}\n" "$v" "$(msg 'not installed')"; fi
     done
     echo
-    echo "${C_DIM}Uso: devhost php xdebug <X.Y> on|off. Porta del debugger: 9003${C_0}"
+    echo "${C_DIM}$(msg 'Usage: devhost php xdebug <X.Y> on|off. Debugger port: 9003')${C_0}"
     return 0
   fi
-  valid_php "$v" || die "Uso: devhost php xdebug <X.Y> on|off"
+  valid_php "$v" || die 'Usage: devhost php xdebug <X.Y> on|off'
   php_check_usable "$v" || exit 1
   d="$(xdebug_dir "$v")"
   case "$act" in
     on)
       if ! xdebug_installed "$v"; then
-        info "Installo Xdebug per PHP $v (shivammathur/extensions/xdebug@$v)…"
+        info 'Installing Xdebug for PHP %s (shivammathur/extensions/xdebug@%s)…' "$v" "$v"
         if ! HOMEBREW_NO_AUTO_UPDATE=1 brew install "shivammathur/extensions/xdebug@$v" >"$RUN_DIR/xdebug-install.log" 2>&1; then
           if grep -q 'untrusted tap' "$RUN_DIR/xdebug-install.log"; then
-            die "Homebrew non si fida ancora del tap. Autorizzalo tu con: brew trust shivammathur/extensions  e poi rilancia"
+            die 'Homebrew does not trust the tap yet. Allow it yourself with: brew trust shivammathur/extensions  and run again'
           fi
-          die "Installazione non riuscita: vedi $RUN_DIR/xdebug-install.log"
+          die 'Installation failed: see %s' "$RUN_DIR/xdebug-install.log"
         fi
       fi
-      local f; f="$(xdebug_ext_file "$v")" || die "File di Xdebug non trovato in $d"
+      local f; f="$(xdebug_ext_file "$v")" || die 'Xdebug file not found in %s' "$d"
       [[ "$f" == *.off ]] && mv "$f" "${f%.off}"
       xdebug_settings "$v" > "$d/99-devhost-xdebug.ini"
-      ok "Xdebug acceso per PHP $v (porta 9003, si attiva solo con il trigger)" ;;
+      ok 'Xdebug on for PHP %s (port 9003, activated only by the trigger)' "$v" ;;
     off)
-      xdebug_installed "$v" || { ok "Xdebug non è installato per PHP $v"; return 0; }
+      xdebug_installed "$v" || { ok 'Xdebug is not installed for PHP %s' "$v"; return 0; }
       local f; f="$(xdebug_ext_file "$v")"
       [[ "$f" == *.off ]] || mv "$f" "$f.off"
       rm -f "$d/99-devhost-xdebug.ini"
-      ok "Xdebug spento per PHP $v" ;;
-    *) die "Uso: devhost php xdebug <X.Y> on|off" ;;
+      ok 'Xdebug off for PHP %s' "$v" ;;
+    *) die 'Usage: devhost php xdebug <X.Y> on|off' ;;
   esac
   if fpm_running "$v"; then fpm_stop "$v" >/dev/null; fpm_start "$v"; fi
-  "$(php_prefix "$v")/bin/php" -m 2>/dev/null | grep -qx 'xdebug' && info "php -m: xdebug caricato" || info "php -m: xdebug non caricato"
+  "$(php_prefix "$v")/bin/php" -m 2>/dev/null | grep -qx 'xdebug' && info 'php -m: xdebug loaded' || info 'php -m: xdebug not loaded'
 }
 
-# ---------------------------------------------------------------- versioni consigliate
-# Rileva applicazione e versione: stampa "tipo|versione" (vuoto se non riconosciuta)
+# ---------------------------------------------------------------- suggested versions
+# Detects application and version: prints "type|version" (empty if not recognized)
 detect_app() {
   local p v f
   for p in "$@"; do
@@ -1103,12 +1163,12 @@ detect_app() {
   done
 }
 
-ver_lt() { # ver_lt a b → vero se a < b (confronto numerico per parti)
+ver_lt() { # ver_lt a b → true if a < b (numeric comparison by parts)
   [ "$1" = "$2" ] && return 1
   [ "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1,1n -k2,2n -k3,3n | head -1)" = "$1" ]
 }
 
-php_candidates() { # tipo versione → versioni PHP in ordine di preferenza
+php_candidates() { # type version → PHP versions in order of preference
   local t="$1" v="${2%%-*}"
   case "$t" in
     magento)
@@ -1139,89 +1199,89 @@ cmd_php_suggest() {
       --yes|-y) yes=1; shift ;;
       --only) only=" $(echo "$2" | tr ',' ' ') "; shift 2 ;;
       --except) except=" $(echo "$2" | tr ',' ' ') "; shift 2 ;;
-      *) die "Uso: devhost php suggest [--apply] [--yes] [--only a,b] [--except a,b]" ;;
+      *) die 'Usage: devhost php suggest [--apply] [--yes] [--only a,b] [--except a,b]' ;;
     esac
   done
   local usable=" " v
   for v in $(php_installed_versions); do php_check_usable "$v" >/dev/null 2>&1 && usable="$usable$v "; done
   local plan="" n=0 app t ver cands best first note
-  section "$C_MAG" "Versioni PHP consigliate"
-  printf "${C_DIM}%-30s %-18s %-8s %-11s %s${C_0}\n" SITO APPLICAZIONE ATTUALE CONSIGLIATA NOTE
+  section "$C_MAG" "Suggested PHP versions"
+  printf "${C_DIM}%-30s %-18s %-8s %-11s %s${C_0}\n" "$(msg 'SITE')" "$(msg 'APPLICATION')" "$(msg 'CURRENT')" "$(msg 'SUGGESTED')" "$(msg 'NOTES')"
   for s in $(all_sites); do
     [ -n "$only" ] && [[ "$only" != *" $s "* ]] && continue
     [ -n "$except" ] && [[ "$except" == *" $s "* ]] && continue
     load_site "$s"
     app="$(detect_app "$PROJECT_DIR" "$ROOT")"
     if [ -z "$app" ]; then
-      printf "%-30s ${C_DIM}%-18s${C_0} %-8s %-11s ${C_DIM}%s${C_0}\n" "$s" "non riconosciuta" "$PHP" "-" "lasciato com'è"; continue
+      printf "%-30s ${C_DIM}%-18s${C_0} %-8s %-11s ${C_DIM}%s${C_0}\n" "$s" "$(msg 'not recognized')" "$PHP" "-" "$(msg 'left as is')"; continue
     fi
     t="${app%%|*}"; ver="${app#*|}"
     cands="$(php_candidates "$t" "$ver")"; first="${cands%% *}"; best=""; note=""
     for v in $cands; do [[ "$usable" == *" $v "* ]] && { best="$v"; break; }; done
     [ "$t" = magento1 ] && app="Magento 1" || app="$t $ver"
     if [ -z "$best" ]; then
-      printf "%-30s %-18s %-8s ${C_RED}%-11s${C_0} ${C_YEL}%s${C_0}\n" "$s" "$app" "$PHP" "$first" "PHP $first non funziona: devhost php install non ancora disponibile"; continue
+      printf "%-30s %-18s %-8s ${C_RED}%-11s${C_0} ${C_YEL}%s${C_0}\n" "$s" "$app" "$PHP" "$first" "$(msg 'PHP %s does not work: install it with brew' "$first")"; continue
     fi
-    [ "$best" != "$first" ] && note="PHP $first non disponibile"
+    [ "$best" != "$first" ] && note="$(msg 'PHP %s not available' "$first")"
     if [ "$best" = "$PHP" ]; then
       printf "%-30s %-18s %-8s ${C_GRN}%-11s${C_0} ${C_DIM}%s${C_0}\n" "$s" "$app" "$PHP" "ok" "$note"
     else
-      printf "%-30s %-18s %-8s ${C_YEL}%-13s${C_0} ${C_DIM}%s${C_0}\n" "$s" "$app" "$PHP" "→ $best" "$note"   # → = 3 byte, 1 colonna
+      printf "%-30s %-18s %-8s ${C_YEL}%-13s${C_0} ${C_DIM}%s${C_0}\n" "$s" "$app" "$PHP" "→ $best" "$note"   # → = 3 bytes, 1 column
       plan="$plan$s=$best "; n=$((n+1))
     fi
   done
   echo
-  if [ "$n" -eq 0 ]; then ok "Tutti i siti riconosciuti usano già la versione consigliata"; return 0; fi
+  if [ "$n" -eq 0 ]; then ok 'All recognized sites already use the suggested version'; return 0; fi
   if [ -z "$apply" ]; then
-    info "$n siti da cambiare. Per applicare: devhost php suggest --apply  (con --except a,b per escluderne alcuni)"
+    info '%s sites to change. To apply: devhost php suggest --apply  (with --except a,b to skip some)' "$n"
     return 0
   fi
-  [ -n "$yes" ] || confirm "Cambiare la versione PHP di $n siti?" || { info "Nessuna modifica"; return 0; }
+  [ -n "$yes" ] || confirm 'Change the PHP version of %s sites?' "$n" || { info 'Nothing changed'; return 0; }
   local item
   for item in $plan; do
     s="${item%%=*}"; v="${item#*=}"
     set_kv "$(site_file "$s")" PHP "$v"
     ( load_site "$s"; [ "$WRITE_PHP_VERSION_FILE" = yes ] && [ -w "$PROJECT_DIR" ] && echo "$v" > "$PROJECT_DIR/.php-version" ) || true
   done
-  ok "Aggiornati $n siti"
+  ok 'Updated %s sites' "$n"
   apply_changes
 }
 
 cmd_php_level() {
   local target="${1:-}" lvl="${2:-}" v s l
   if [ -z "$target" ]; then
-    section "$C_MAG" "Livello errori per versione PHP"
+    section "$C_MAG" "Error level per PHP version"
     for v in $(php_installed_versions); do
       [ -n "$(php_real "$v")" ] || continue
       l="$(php_version_level "$v")"
       printf "  %-6s ${C_MAG}%-6s${C_0} ${C_DIM}%s${C_0}\n" "$v" "$l" "$(level_desc "$l")"
     done
-    section "$C_BLU" "Siti con livello personalizzato"
+    section "$C_BLU" "Sites with a custom level"
     for s in $(all_sites); do
       ( load_site "$s"; [ -n "$PHP_LEVEL" ] && printf "  %-34s ${C_MAG}%-6s${C_0} ${C_DIM}(PHP %s)${C_0}\n" "$DOMAIN" "$PHP_LEVEL" "$PHP" )
-    done | grep . || echo "  ${C_DIM}nessuno: tutti usano il livello della loro versione${C_0}"
+    done | grep . || hnote 'none: every site uses the level of its PHP version'
     echo
-    echo "${C_DIM}Livelli: all, dev, warn, error, none. Uso: devhost php level <X.Y|dominio> <livello|default>${C_0}"
+    echo "${C_DIM}$(tr_ph "$(msg 'Levels: all, dev, warn, error, none. Usage: devhost php level <X.Y|domain> <level|default>')")${C_0}"
     return 0
   fi
-  [ -n "$lvl" ] || die "Uso: devhost php level [<X.Y>|<dominio>] [all|dev|warn|error|none|default]"
+  [ -n "$lvl" ] || die 'Usage: devhost php level [<X.Y>|<domain>] [all|dev|warn|error|none|default]'
   if valid_php "$target"; then
     [ "$lvl" = default ] && lvl=dev
-    level_value "$lvl" >/dev/null || die "Livello non valido: $lvl (usa: $PHP_LEVELS)"
+    level_value "$lvl" >/dev/null || die 'Invalid level: %s (use: %s)' "$lvl" "$PHP_LEVELS"
     php_check_usable "$target" || exit 1
     set_kv "$CONFIG_FILE" "PHP_LEVEL_${target/./_}" "$lvl"; load_config
-    ok "PHP $target: livello $lvl ($(level_desc "$lvl"))"
+    ok 'PHP %s: level %s (%s)' "$target" "$lvl" "$(level_desc "$lvl")"
     if fpm_running "$target"; then fpm_stop "$target" >/dev/null; fpm_start "$target"; else ensure_dev_ini "$target"; fi
   else
-    [ -f "$(site_file "$target")" ] || die "Non è né una versione PHP né un sito: $target"
+    [ -f "$(site_file "$target")" ] || die 'Neither a PHP version nor a site: %s' "$target"
     if [ "$lvl" = default ]; then
       set_kv "$(site_file "$target")" PHP_LEVEL ""
       load_site "$target"
-      ok "$target: torna al livello di PHP $PHP ($(php_version_level "$PHP"))"
+      ok '%s: back to the level of PHP %s (%s)' "$target" "$PHP" "$(php_version_level "$PHP")"
     else
-      level_value "$lvl" >/dev/null || die "Livello non valido: $lvl (usa: $PHP_LEVELS)"
+      level_value "$lvl" >/dev/null || die 'Invalid level: %s (use: %s)' "$lvl" "$PHP_LEVELS"
       set_kv "$(site_file "$target")" PHP_LEVEL "$lvl"
-      ok "$target: livello $lvl ($(level_desc "$lvl"))"
+      ok '%s: level %s (%s)' "$target" "$lvl" "$(level_desc "$lvl")"
     fi
   fi
   apply_changes
@@ -1232,47 +1292,47 @@ cmd_php() {
   case "$a" in
     list)
       local v real port st n s
-      section "$C_MAG" "Versioni PHP"
-      printf "${C_DIM}%-6s %-9s %-6s %-8s %s${C_0}\n" VERS REALE PORTA FPM SITI
+      section "$C_MAG" "PHP versions"
+      printf "${C_DIM}%-6s %-9s %-6s %-8s %s${C_0}\n" "$(msg 'VERS')" "$(msg 'ACTUAL')" "$(msg 'PORT')" FPM "$(msg 'SITES')"
       for v in $(php_installed_versions); do
         real="$(php_real "$v")"; port="$(php_port "$v")"
-        if [ -z "$real" ]; then real="${C_RED}rotta${C_0}   "; elif [ "$real" != "$v" ]; then real="${C_YEL}$real!${C_0}    "; fi
-        st="fermo"; fpm_running "$v" && st="${C_GRN}attivo${C_0}  "
+        if [ -z "$real" ]; then real="${C_RED}$(msg 'broken')${C_0}   "; elif [ "$real" != "$v" ]; then real="${C_YEL}$real!${C_0}    "; fi
+        st="$(msg 'stopped')"; fpm_running "$v" && st="${C_GRN}$(msg 'running')${C_0}  "
         n=0; for s in $(all_sites); do [ "$(load_site "$s"; echo "$PHP")" = "$v" ] && n=$((n+1)); done
         printf "%-6s %-9s %-6s %-8s %s\n" "$v" "$real" "$port" "$st" "$n"
       done ;;
     which)
-      echo "php nel terminale: $(command -v php 2>/dev/null || echo nessuno)"
-      command -v php >/dev/null && php -r 'echo "versione:          ".PHP_VERSION."\n";'
+      printf '%-19s %s\n' "$(msg 'php in the terminal:')" "$(command -v php 2>/dev/null || msg 'none')"
+      command -v php >/dev/null && printf '%-19s %s\n' "$(msg 'version:')" "$(php -r 'echo PHP_VERSION;')"
       local d="$PWD"
       while [ "$d" != "/" ] && [ -n "$d" ]; do
-        [ -f "$d/.php-version" ] && { echo ".php-version:      $d/.php-version → $(tr -d '[:space:]' < "$d/.php-version")"; return; }
+        [ -f "$d/.php-version" ] && { printf '%-19s %s\n' ".php-version:" "$d/.php-version → $(tr -d '[:space:]' < "$d/.php-version")"; return; }
         d="${d%/*}"
       done
-      echo ".php-version:      nessuno (si usa il php di default)" ;;
+      printf '%-19s %s\n' ".php-version:" "$(msg 'none (the default php is used)')" ;;
     level) shift; cmd_php_level "$@" ;;
     xdebug) shift; cmd_php_xdebug "$@" ;;
     suggest) shift; cmd_php_suggest "$@" ;;
     ini)
-      local v="${2:-}"; valid_php "$v" || die "Uso: devhost php ini <X.Y>"
-      local f="$BREW_PREFIX/etc/php/$v/php.ini"; [ -f "$f" ] || die "Non trovato: $f"
+      local v="${2:-}"; valid_php "$v" || die 'Usage: devhost php ini <X.Y>'
+      local f="$BREW_PREFIX/etc/php/$v/php.ini"; [ -f "$f" ] || die 'Not found: %s' "$f"
       # shellcheck disable=SC2086
-      $EDITOR_CMD "$f"; info "Dopo aver salvato: devhost restart php@$v" ;;
-    -h|--help) echo "Uso: devhost php list | which | ini <X.Y> | <dominio> <X.Y>" ;;
+      $EDITOR_CMD "$f"; info 'After saving: devhost restart php@%s' "$v" ;;
+    -h|--help) tr_ph "$(msg 'Usage: devhost php list | which | ini <X.Y> | <domain> <X.Y>')"; echo ;;
     *)
       local d="$a" v="${2:-}"
-      [ -n "$v" ] || die "Uso: devhost php <dominio> <X.Y>"
-      [ -f "$(site_file "$d")" ] || die "Sito non trovato: $d"
+      [ -n "$v" ] || die 'Usage: devhost php <domain> <X.Y>'
+      [ -f "$(site_file "$d")" ] || die 'Site not found: %s' "$d"
       php_check_usable "$v" || exit 1
       set_kv "$(site_file "$d")" PHP "$v"
       load_site "$d"
       if [ "$WRITE_PHP_VERSION_FILE" = yes ] && [ -w "$PROJECT_DIR" ]; then echo "$v" > "$PROJECT_DIR/.php-version"; fi
-      ok "$d ora usa PHP $v"
+      ok '%s now uses PHP %s' "$d" "$v"
       apply_changes ;;
   esac
 }
 
-# servizi: all | apache | php | php@X.Y | mysql80 | mysql84 | db
+# services: all | apache | php | php@X.Y | mail | db | <db instance>
 service_targets() {
   case "${1:-all}" in
     all) if [ "$MAIL_CATCH" = yes ]; then echo "mail php apache"; else echo "php apache"; fi ;;
@@ -1285,18 +1345,18 @@ MAILPIT_BIN="$BREW_PREFIX/bin/mailpit"
 mail_running() { nc -z -G 1 127.0.0.1 "$MAIL_SMTP_PORT" >/dev/null 2>&1; }
 mail_start() {
   [ "$MAIL_CATCH" = yes ] || return 0
-  [ -x "$MAILPIT_BIN" ] || { err "Mailpit non installato: brew install mailpit"; return 1; }
-  mail_running && { ok "Mailpit già attivo (http://localhost:$MAIL_UI_PORT)"; return 0; }
+  [ -x "$MAILPIT_BIN" ] || { err 'Mailpit not installed: brew install mailpit'; return 1; }
+  mail_running && { ok 'Mailpit already running (http://localhost:%s)' "$MAIL_UI_PORT"; return 0; }
   brew services start mailpit >/dev/null 2>&1
   local i; for i in 1 2 3 4 5 6 7 8 9 10; do mail_running && break; sleep 0.5; done
-  mail_running && ok "Mailpit avviato (http://localhost:$MAIL_UI_PORT)" || err "Mailpit non risponde sulla porta $MAIL_SMTP_PORT"
+  mail_running && ok 'Mailpit started (http://localhost:%s)' "$MAIL_UI_PORT" || err 'Mailpit is not answering on port %s' "$MAIL_SMTP_PORT"
 }
 mail_stop() {
-  mail_running || { ok "Mailpit già fermo"; return 0; }
-  brew services stop mailpit >/dev/null 2>&1 && ok "Mailpit fermato (le email PHP ora falliscono, non escono)"
+  mail_running || { ok 'Mailpit already stopped'; return 0; }
+  brew services stop mailpit >/dev/null 2>&1 && ok 'Mailpit stopped (PHP emails now fail, they are not sent)'
 }
 cmd_mail() {
-  [ "$MAIL_CATCH" = yes ] || die "Cattura email disattivata (MAIL_CATCH=no in $CONFIG_FILE)"
+  [ "$MAIL_CATCH" = yes ] || die 'Email catching is off (MAIL_CATCH=no in %s)' "$CONFIG_FILE"
   mail_running || mail_start
   open "http://localhost:$MAIL_UI_PORT"
 }
@@ -1316,13 +1376,13 @@ self_path() {
 autostart_installed() { [ -f "$BOOT_PLIST" ] && [ -x "$BOOT_COPY" ]; }
 autostart_outdated() { autostart_installed && ! cmp -s "$(self_path)" "$BOOT_COPY"; }
 
-# Eseguito da launchd come root all'accensione
+# Run by launchd as root at boot
 cmd_boot() {
-  [ "$(id -u)" -eq 0 ] || die "devhost boot va eseguito da launchd come root"
-  local u="${DEVHOST_USER:-}"; [ -n "$u" ] || die "DEVHOST_USER mancante"
+  [ "$(id -u)" -eq 0 ] || die 'devhost boot must be run by launchd as root'
+  local u="${DEVHOST_USER:-}"; [ -n "$u" ] || die 'DEVHOST_USER missing'
   local i; for i in $(seq 1 60); do [ -x "$HTTPD_BIN" ] && [ -d "$DEVHOST_HOME" ] && break; sleep 1; done
-  echo "[$(date '+%F %T')] avvio devhost per $u"
-  # vhost, configurazioni e PHP-FPM con l'utente, Apache con root (porte 80/443)
+  echo "[$(date '+%F %T')] devhost boot for $u"
+  # vhosts, configs and PHP-FPM as the user, Apache as root (ports 80/443)
   sudo -u "$u" -H env DEVHOST_HOME="$DEVHOST_HOME" "$0" start php
   apache_start
 }
@@ -1331,8 +1391,8 @@ cmd_autostart() {
   local u; u="$(id -un)"
   case "${1:-status}" in
     on)
-      [ "$(id -u)" -ne 0 ] || die "Lancia devhost autostart on senza sudo: la password la chiede lui"
-      sudo -v || die "Servono i permessi di amministratore"
+      [ "$(id -u)" -ne 0 ] || die 'Run devhost autostart on without sudo: it asks for the password itself'
+      sudo -v || die 'Administrator rights are needed'
       local tmp; tmp="$(mktemp)"
       cat > "$tmp" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -1359,25 +1419,25 @@ EOF
       sudo install -o root -g wheel -m 755 "$(self_path)" "$BOOT_COPY"
       sudo install -o root -g wheel -m 644 "$tmp" "$BOOT_PLIST"; rm -f "$tmp"
       sudo launchctl bootout "system/$BOOT_LABEL" 2>/dev/null
-      sudo launchctl bootstrap system "$BOOT_PLIST" || die "launchctl non ha caricato $BOOT_PLIST"
-      ok "Avvio automatico attivo: Apache e PHP partono all'accensione del Mac"
-      if [ "$MAIL_CATCH" = yes ]; then mail_start; info "Mailpit riparte da solo al login (brew services)"; fi
-      info "MySQL 8.0 e 8.4 hanno già i loro servizi di avvio" ;;
+      sudo launchctl bootstrap system "$BOOT_PLIST" || die 'launchctl did not load %s' "$BOOT_PLIST"
+      ok 'Autostart on: Apache and PHP start when the Mac boots'
+      if [ "$MAIL_CATCH" = yes ]; then mail_start; info 'Mailpit restarts by itself at login (brew services)'; fi
+      info 'MySQL instances keep their own startup services' ;;
     off)
-      autostart_installed || { ok "Avvio automatico già disattivato"; return 0; }
+      autostart_installed || { ok 'Autostart already off'; return 0; }
       sudo launchctl bootout "system/$BOOT_LABEL" 2>/dev/null
       sudo rm -f "$BOOT_PLIST" "$BOOT_COPY"; sudo rmdir "$BOOT_DIR" 2>/dev/null
-      ok "Avvio automatico disattivato (i servizi attivi restano accesi fino al prossimo riavvio)" ;;
+      ok 'Autostart off (running services stay on until the next reboot)' ;;
     status)
-      section "$C_ORG" "Avvio automatico"
+      section "$C_ORG" "Autostart"
       if autostart_installed; then
-        echo "  ${C_GRN}●${C_0} attivo ($BOOT_PLIST)"
-        autostart_outdated && echo "  ${C_YEL}!${C_0} la copia usata all'avvio è vecchia: devhost autostart on"
+        echo "  ${C_GRN}●${C_0} $(msg 'on (%s)' "$BOOT_PLIST")"
+        autostart_outdated && echo "  ${C_YEL}!${C_0} $(msg 'the copy used at boot is outdated: devhost autostart on')"
       else
-        echo "  ${C_DIM}○ disattivato: devhost autostart on${C_0}"
+        hnote '○ off: devhost autostart on'
       fi
-      [ -f "$LOGS_DIR/boot.log" ] && echo "  ${C_DIM}ultimo avvio: $(grep -h 'avvio devhost' "$LOGS_DIR/boot.log" | tail -1)${C_0}" ;;
-    *) die "Uso: devhost autostart [on|off|status]" ;;
+      [ -f "$LOGS_DIR/boot.log" ] && hnote 'last boot: %s' "$(grep -hE 'devhost boot for|avvio devhost' "$LOGS_DIR/boot.log" | tail -1)" ;;
+    *) die 'Usage: devhost autostart [on|off|status]' ;;
   esac
 }
 
@@ -1415,28 +1475,27 @@ cmd_stop() {
 cmd_status() {
   local v i
   section "$C_GRN" "Web"
-  if apache_running; then echo "  ${C_GRN}●${C_0} apache      porte $HTTP_PORT/$HTTPS_PORT  pid $(apache_pid)"
-  else echo "  ${C_DIM}○ apache      fermo${C_0}"; fi
+  if apache_running; then echo "  ${C_GRN}●${C_0} apache      $(msg 'ports %s/%s' "$HTTP_PORT" "$HTTPS_PORT")  pid $(apache_pid)"
+  else echo "  ${C_DIM}○ apache      $(msg 'stopped')${C_0}"; fi
   local used; used=" $(php_versions_in_use | tr '\n' ' ')"
   for v in $(php_installed_versions); do
-    if fpm_running "$v"; then echo "  ${C_GRN}●${C_0} php@$v     porta $(php_port "$v")  pid $(cat "$(php_fpm_pid "$v")")"
-    elif [[ "$used" == *" $v "* ]]; then echo "  ${C_YEL}○${C_0} php@$v     fermo (usato da almeno un sito)"
+    if fpm_running "$v"; then echo "  ${C_GRN}●${C_0} php@$v     $(msg 'port %s' "$(php_port "$v")")  pid $(cat "$(php_fpm_pid "$v")")"
+    elif [[ "$used" == *" $v "* ]]; then echo "  ${C_YEL}○${C_0} php@$v     $(msg 'stopped (used by at least one site)')"
     fi
   done
   section "$C_CYN" "Database"
   for i in $DB_INSTANCES; do
-    if db_port_open "$(db_var "$i" PORT)"; then echo "  ${C_GRN}●${C_0} $i     porta $(db_var "$i" PORT)"
-    else echo "  ${C_DIM}○ $i     fermo${C_0}"; fi
+    if db_port_open "$(db_var "$i" PORT)"; then echo "  ${C_GRN}●${C_0} $i     $(msg 'port %s' "$(db_var "$i" PORT)")"
+    else echo "  ${C_DIM}○ $i     $(msg 'stopped')${C_0}"; fi
   done
-  if nc -z -G 1 127.0.0.1 3306 >/dev/null 2>&1; then echo "  ${C_DIM}● mysql56     porta 3306 (MAMP PRO)${C_0}"; fi
   if [ "$MAIL_CATCH" = yes ]; then
     section "$C_YEL" "Email"
-    if mail_running; then echo "  ${C_GRN}●${C_0} mailpit     porta $MAIL_SMTP_PORT  → http://localhost:$MAIL_UI_PORT"
-    else echo "  ${C_RED}○${C_0} mailpit     fermo: le email PHP falliscono (devhost start mail)"; fi
+    if mail_running; then echo "  ${C_GRN}●${C_0} mailpit     $(msg 'port %s' "$MAIL_SMTP_PORT")  → http://localhost:$MAIL_UI_PORT"
+    else echo "  ${C_RED}○${C_0} mailpit     $(msg 'stopped: PHP emails fail (devhost start mail)')"; fi
   fi
 }
 
-log_files_for() { # all | apache | php | php@X.Y | <dominio>
+log_files_for() { # all | apache | php | php@X.Y | <domain>
   local f b
   for f in "$LOGS_DIR"/*.log; do
     [ -f "$f" ] || continue
@@ -1456,28 +1515,28 @@ human_size() { awk -v b="$1" 'BEGIN{ split("B KB MB GB",u); i=1; while (b>=1024 
 
 cmd_logs_size() {
   local f total=0
-  section "$C_PNK" "Log"
-  printf "${C_DIM}%10s  %s${C_0}\n" DIMENSIONE FILE
+  section "$C_PNK" "Logs"
+  printf "${C_DIM}%10s  %s${C_0}\n" "$(msg 'SIZE')" "$(msg 'FILE')"
   for f in $(log_files_for all); do printf '%s\t%s\n' "$(stat -f %z "$f")" "${f##*/}"; done | sort -t$'\t' -k1,1nr | head -20 |
     while IFS=$'\t' read -r sz name; do [ "$sz" -gt 0 ] && printf "%10s  %s\n" "$(human_size "$sz")" "$name"; done
   for f in $(log_files_for all); do total=$((total + $(stat -f %z "$f"))); done
-  printf "${C_B}%10s  totale${C_0}\n" "$(human_size "$total")"
+  printf "${C_B}%10s  %s${C_0}\n" "$(human_size "$total")" "$(msg 'total')"
 }
 
 cmd_logs_clear() {
   local t="${1:-all}" f files=() mine=() root=() total=0
   while IFS= read -r f; do [ -n "$f" ] && files+=("$f"); done < <(log_files_for "$t")
-  [ ${#files[@]} -gt 0 ] || die "Nessun log trovato per: $t"
+  [ ${#files[@]} -gt 0 ] || die 'No logs found for: %s' "$t"
   for f in "${files[@]}"; do
     total=$((total + $(stat -f %z "$f")))
     if [ -w "$f" ]; then mine+=("$f"); else root+=("$f"); fi
   done
-  # svuota senza cancellare: Apache e PHP-FPM continuano a scrivere sullo stesso file
+  # truncate without deleting: Apache and PHP-FPM keep writing to the same file
   for f in ${mine[@]+"${mine[@]}"}; do : > "$f"; done
   if [ ${#root[@]} -gt 0 ]; then
-    printf '%s\0' "${root[@]}" | sudo xargs -0 -n 50 sh -c 'for f; do : > "$f"; done' _ || die "Impossibile svuotare i log di Apache"
+    printf '%s\0' "${root[@]}" | sudo xargs -0 -n 50 sh -c 'for f; do : > "$f"; done' _ || die 'Cannot clear the Apache logs'
   fi
-  ok "Svuotati ${#files[@]} file di log ($t), liberati $(human_size "$total")"
+  ok 'Cleared %s log files (%s), freed %s' "${#files[@]}" "$t" "$(human_size "$total")"
 }
 
 cmd_logs() {
@@ -1485,15 +1544,23 @@ cmd_logs() {
     clear) shift; cmd_logs_clear "$@"; return ;;
     size) cmd_logs_size; return ;;
   esac
-  local t="${1:-apache}" follow=""; [ "${2:-}" = "-f" ] && follow=1
-  local f
+  local t="apache" follow="" lines=50 f
+  [ $# -gt 0 ] && case "$1" in -*) ;; *) t="$1"; shift ;; esac
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -f) follow=1; shift ;;
+      -n) lines="${2:-50}"; shift 2 ;;
+      *) die 'Usage: devhost logs [site|apache|php@X.Y] [-n lines] [-f]' ;;
+    esac
+  done
+  [[ "$lines" =~ ^[0-9]+$ ]] || die 'Usage: devhost logs [site|apache|php@X.Y] [-n lines] [-f]'
   case "$t" in
     apache) f="$LOGS_DIR/apache-error.log" ;;
     php@*) f="$LOGS_DIR/php-${t#php@}-error.log" ;;
     *) f="$LOGS_DIR/$t-error.log" ;;
   esac
-  [ -f "$f" ] || die "Nessun log: $f"
-  if [ -n "$follow" ]; then exec tail -n 50 -f "$f"; else tail -n 50 "$f"; fi
+  [ -f "$f" ] || die 'No log: %s' "$f"
+  if [ -n "$follow" ]; then exec tail -n "$lines" -f "$f"; else tail -n "$lines" "$f"; fi
 }
 
 rss_sum() { # pids… → MB
@@ -1503,8 +1570,8 @@ rss_sum() { # pids… → MB
 
 cmd_stats() {
   local total=0 mb pids v i
-  section "$C_ORG" "Memoria"
-  printf "${C_DIM}%-14s %6s  %s${C_0}\n" SERVIZIO RAM PROCESSI
+  section "$C_ORG" "Memory"
+  printf "${C_DIM}%-14s %6s  %s${C_0}\n" "$(msg 'SERVICE')" RAM "$(msg 'PROCESSES')"
   if apache_running; then
     pids="$(apache_pid) $(pgrep -P "$(apache_pid)" | tr '\n' ' ')"
     # shellcheck disable=SC2086
@@ -1525,44 +1592,44 @@ cmd_stats() {
     mb="$(rss_sum $pids)"; total=$((total+mb))
     printf "%-14s %4s MB  %s\n" "$i" "$mb" "$(echo $pids | wc -w | tr -d ' ')"
   done
-  printf "${C_B}%-14s %4s MB${C_0}\n" totale "$total"
+  printf "${C_B}%-14s %4s MB${C_0}\n" "$(msg 'total')" "$total"
 }
 
 cmd_doctor() {
   local problems=0 v real s
-  section "$C_ORG" "Controllo ambiente"
-  [ -x "$HTTPD_BIN" ] && ok "Apache brew: $("$HTTPD_BIN" -v | head -1 | sed 's/Server version: //')" || { err "Apache brew mancante: brew install httpd"; problems=$((problems+1)); }
-  [ -x "$MKCERT_BIN" ] && ok "mkcert presente" || { err "mkcert mancante: brew install mkcert nss"; problems=$((problems+1)); }
-  ca_installed && ok "CA locale mkcert installata" || { warn "CA mkcert non installata: devhost ssl setup"; problems=$((problems+1)); }
-  local out; out="$(apache_test)" && ok "Configurazione Apache valida" || { err "Configurazione Apache: $out"; problems=$((problems+1)); }
+  section "$C_ORG" "Environment check"
+  [ -x "$HTTPD_BIN" ] && ok 'Apache (brew): %s' "$("$HTTPD_BIN" -v | head -1 | sed 's/Server version: //')" || { err 'Apache (brew) missing: brew install httpd'; problems=$((problems+1)); }
+  [ -x "$MKCERT_BIN" ] && ok 'mkcert found' || { err 'mkcert missing: brew install mkcert nss'; problems=$((problems+1)); }
+  ca_installed && ok 'mkcert local CA installed' || { warn 'mkcert CA not installed: devhost ssl setup'; problems=$((problems+1)); }
+  local out; out="$(apache_test)" && ok 'Apache configuration valid' || { err 'Apache configuration: %s' "$out"; problems=$((problems+1)); }
   for v in $(php_installed_versions); do
     real="$(php_real "$v")"
-    if [ -z "$real" ]; then warn "PHP $v non parte (librerie mancanti): brew reinstall shivammathur/php/php@$v"
-    elif [ "$real" != "$v" ]; then warn "php@$v punta a PHP $real: brew install shivammathur/php/php@$v"
+    if [ -z "$real" ]; then warn 'PHP %s does not start (missing libraries): brew reinstall shivammathur/php/php@%s' "$v" "$v"
+    elif [ "$real" != "$v" ]; then warn 'php@%s points to PHP %s: brew install shivammathur/php/php@%s' "$v" "$real" "$v"
     fi
   done
-  for v in $(php_versions_in_use); do php_check_usable "$v" >/dev/null 2>&1 || { err "PHP $v usato da almeno un sito ma non utilizzabile"; problems=$((problems+1)); }; done
+  for v in $(php_versions_in_use); do php_check_usable "$v" >/dev/null 2>&1 || { err 'PHP %s is used by at least one site but is not usable' "$v"; problems=$((problems+1)); }; done
   if ! apache_running; then
     local p; for p in "$HTTP_PORT" "$HTTPS_PORT"; do
-      if nc -z -G 1 127.0.0.1 "$p" >/dev/null 2>&1; then err "Porta $p occupata da un altro processo (MAMP Apache?)"; problems=$((problems+1)); fi
+      if nc -z -G 1 127.0.0.1 "$p" >/dev/null 2>&1; then err 'Port %s is used by another process (MAMP Apache?)' "$p"; problems=$((problems+1)); fi
     done
   fi
   if [ "$MANAGE_HOSTS" = yes ]; then
     for s in $(all_sites); do
-      awk -v d="$s" '$1=="127.0.0.1" { for (i=2;i<=NF;i++) if ($i==d) f=1 } END { exit !f }' "$HOSTS_FILE" || { warn "$s non è in $HOSTS_FILE: devhost hosts sync"; problems=$((problems+1)); }
+      awk -v d="$s" '$1=="127.0.0.1" { for (i=2;i<=NF;i++) if ($i==d) f=1 } END { exit !f }' "$HOSTS_FILE" || { warn '%s is not in %s: devhost hosts sync' "$s" "$HOSTS_FILE"; problems=$((problems+1)); }
     done
   fi
   if [ "$MAIL_CATCH" = yes ]; then
-    [ -x "$MAILPIT_BIN" ] || { err "Mailpit mancante: brew install mailpit"; problems=$((problems+1)); }
-    mail_running && ok "Mailpit attivo: le email restano sul Mac" || { warn "Mailpit fermo: devhost start mail"; problems=$((problems+1)); }
+    [ -x "$MAILPIT_BIN" ] || { err 'Mailpit missing: brew install mailpit'; problems=$((problems+1)); }
+    mail_running && ok 'Mailpit running: emails stay on the Mac' || { warn 'Mailpit stopped: devhost start mail'; problems=$((problems+1)); }
   fi
-  if autostart_outdated; then warn "Copia per l'avvio automatico non aggiornata: devhost autostart on"; problems=$((problems+1)); fi
-  [ "$problems" -eq 0 ] && ok "Nessun problema" || warn "$problems problemi trovati"
+  if autostart_outdated; then warn 'Autostart copy is outdated: devhost autostart on'; problems=$((problems+1)); fi
+  [ "$problems" -eq 0 ] && ok 'No problems' || warn '%s problems found' "$problems"
 }
 
 cmd_shell_init() {
   cat <<EOF
-# devhost: PHP per cartella in base al file .php-version (zsh)
+# devhost: per-folder PHP based on the .php-version file (zsh)
 _devhost_php_auto() {
   local d=\$PWD v=""
   while [[ -n "\$d" && "\$d" != "/" ]]; do
@@ -1587,93 +1654,554 @@ _devhost_php_auto
 EOF
 }
 
+# ---------------------------------------------------------------- MCP server (for AI assistants)
+cmd_mcp() {
+  local dir srv
+  dir="$(dirname "$(self_path)")"
+  srv="$dir/../mcp/devhost_mcp.py"
+  case "${1:-}" in
+    ""|serve)
+      [ -f "$srv" ] || die 'MCP server not found: %s (it is in the mcp folder of the repository)' "$srv"
+      command -v python3 >/dev/null 2>&1 || die 'The MCP server needs python3 (xcode-select --install)'
+      DEVHOST_BIN="$(self_path)" exec python3 -I "$srv" ;;
+    setup)
+      srv="$(cd "$dir/../mcp" 2>/dev/null && pwd -P)/devhost_mcp.py"
+      section "$C_GRN" "MCP server for AI assistants"
+      echo "  $(msg 'Claude Code:')"
+      echo "    claude mcp add devhost -- devhost mcp"
+      echo
+      echo "  $(msg 'Claude Desktop, Cursor, Windsurf and other clients (JSON configuration):')"
+      cat <<EOF
+    {
+      "mcpServers": {
+        "devhost": { "command": "$(self_path)", "args": ["mcp"] }
+      }
+    }
+EOF
+      echo
+      hnote 'Server: %s' "$srv"
+      hnote 'Without a terminal, administrator actions show a macOS password dialog.' ;;
+    *) die 'Usage: devhost mcp [setup]' ;;
+  esac
+}
+
 cmd_help() {
   echo "${C_B}${C_CYN}devhost${C_0} ${C_DIM}$DEVHOST_VERSION${C_0} — Apache + PHP-FPM (brew) + mkcert + MySQL + Mailpit"
   echo
-  section "$C_GRN" "Servizi"
-  hcmd "start [servizio]"        "avvia (default: mail, PHP usati, apache)"
-  hcmd "stop [servizio]"         "ferma (default: apache e PHP)"
-  hcmd "restart [servizio]"      "riavvia"
-  echo "  ${C_DIM}servizi: apache, php, php@X.Y, mail, db, mysql80, mysql84${C_0}"
-  hcmd "status"                  "stato dei servizi"
-  hcmd "stats"                   "RAM usata da ogni servizio"
-  hcmd "autostart [on|off]"      "avvio automatico all'accensione (senza argomenti: stato)"
+  section "$C_GRN" "Services"
+  hcmd "start [service]"         "start (default: mail, PHP in use, apache)"
+  hcmd "stop [service]"          "stop (default: apache and PHP)"
+  hcmd "restart [service]"       "restart"
+  hnote 'services: apache, php, php@X.Y, mail, db, %s' "$(echo $DB_INSTANCES | tr ' ' ',' | sed 's/,/, /g')"
+  hcmd "status"                  "status of the services"
+  hcmd "stats"                   "RAM used by each service"
+  hcmd "autostart [on|off]"      "start at boot (no argument: status)"
   echo
-  section "$C_BLU" "Siti"
-  hcmd "list"                    "elenco dei siti"
-  hcmd "info <dominio>"          "dettagli del sito"
-  hcmd "add <dominio> --root <dir>" "crea un sito con certificato SSL"
-  echo "  ${C_DIM}opzioni: --php X.Y  --db istanza  --alias a,b  --project dir  --no-ssl${C_0}"
-  hcmd "remove <dominio> [--keep-cert]" "rimuove il sito (file e database restano)"
-  hcmd "edit <dominio>"          "apre la configurazione del sito"
-  hcmd "open <dominio>"          "apre il sito nel browser"
-  hcmd "enable|disable <dominio>" "attiva o disattiva il sito"
+  section "$C_BLU" "Sites"
+  hcmd "list"                    "list of the sites"
+  hcmd "info <domain>"           "site details"
+  hcmd "add <domain> --root <dir>" "create a site with an SSL certificate"
+  hnote 'options: --php X.Y  --db instance  --alias a,b  --project dir  --no-ssl'
+  hcmd "remove <domain> [--keep-cert]" "remove the site (files and databases stay)"
+  hcmd "edit <domain>"           "open the site configuration"
+  hcmd "open <domain>"           "open the site in the browser"
+  hcmd "enable|disable <domain>" "enable or disable the site"
   echo
   section "$C_MAG" "PHP"
-  hcmd "php <dominio> <X.Y>"     "cambia versione PHP del sito"
-  hcmd "php suggest [--apply]"   "versione consigliata per ogni sito (Magento, WP, Moodle)"
-  echo "  ${C_DIM}opzioni: --yes  --only a,b  --except a,b${C_0}"
-  hcmd "php list"                "versioni installate, porte, stato"
-  hcmd "php which"               "quale php usa il terminale e perché"
-  hcmd "php ini <X.Y>"           "apre il php.ini"
-  hcmd "shell-init"              "PHP per cartella nel terminale (file .php-version)"
-  echo "  ${C_DIM}nel ~/.zshrc: eval \"\$(devhost shell-init)\"${C_0}"
+  hcmd "php <domain> <X.Y>"      "change the site's PHP version"
+  hcmd "php suggest [--apply]"   "suggested version for each site (Magento, WP, Moodle)"
+  hnote 'options: --yes  --only a,b  --except a,b'
+  hcmd "php list"                "installed versions, ports, status"
+  hcmd "php which"               "which php the terminal uses and why"
+  hcmd "php ini <X.Y>"           "open php.ini"
+  hcmd "shell-init"              "per-folder PHP in the terminal (.php-version file)"
+  hnote 'in ~/.zshrc: eval "$(devhost shell-init)"'
   echo
-  section "$C_MAG" "PHP: debug ed errori"
-  hcmd "php xdebug"              "stato di Xdebug per ogni versione"
-  hcmd "php xdebug <X.Y> on|off" "accende o spegne Xdebug (porta 9003, con trigger)"
-  hcmd "php level"               "livelli di errore attuali"
-  hcmd "php level <X.Y> <livello>" "livello di una versione PHP"
-  hcmd "php level <dominio> <livello>" "livello di un solo sito"
-  echo "  ${C_DIM}livelli: all, dev, warn, error, none; default = torna al livello della versione${C_0}"
+  section "$C_MAG" "PHP: debugging and errors"
+  hcmd "php xdebug"              "Xdebug status for each version"
+  hcmd "php xdebug <X.Y> on|off" "turn Xdebug on or off (port 9003, with trigger)"
+  hcmd "php level"               "current error levels"
+  hcmd "php level <X.Y> <level>" "level of a PHP version"
+  hcmd "php level <domain> <level>" "level of a single site"
+  hnote 'levels: all, dev, warn, error, none; default = back to the version level'
   echo
   section "$C_YEL" "Email"
-  hcmd "mail"                    "apre Mailpit con le email inviate dai siti"
-  echo "  ${C_DIM}le email di PHP restano sul Mac: http://localhost:$MAIL_UI_PORT${C_0}"
+  hcmd "mail"                    "open Mailpit with the emails sent by the sites"
+  hnote 'PHP emails stay on the Mac: http://localhost:%s' "$MAIL_UI_PORT"
   echo
   section "$C_YEL" "SSL / DNS"
-  hcmd "ssl setup"               "installa la CA locale (una volta)"
-  hcmd "ssl <dominio>"           "rigenera il certificato del sito"
-  hcmd "ssl renew-all"           "rigenera tutti i certificati"
-  hcmd "hosts sync"              "riallinea /etc/hosts ai siti"
+  hcmd "ssl setup"               "install the local CA (once)"
+  hcmd "ssl <domain>"            "regenerate the site certificate"
+  hcmd "ssl renew-all"           "regenerate all certificates"
+  hcmd "hosts sync"              "align /etc/hosts with the sites"
   echo
   section "$C_CYN" "Database"
-  hcmd "db list"                 "elenca i database"
-  hcmd "db create <nome>"        "crea un database utf8mb4"
-  hcmd "db drop <nome> [--yes]"  "elimina un database (chiede conferma)"
-  hcmd "db import <nome> <file>" "importa un dump (.sql o .sql.gz)"
-  hcmd "db export <nome> [file]" "esporta un dump"
-  hcmd "db shell [nome]"         "apre il client mysql"
-  hcmd "db login"                "salva le credenziali (niente più password)"
-  hcmd "db logout"               "rimuove le credenziali salvate"
-  echo "  ${C_DIM}tutti accettano --on mysql80|mysql84 (default: $DEFAULT_DB)${C_0}"
+  hcmd "db list"                 "list the databases"
+  hcmd "db create <name>"        "create a utf8mb4 database"
+  hcmd "db drop <name> [--yes]"  "delete a database (asks for confirmation)"
+  hcmd "db import <name> <file>" "import a dump (.sql or .sql.gz)"
+  hcmd "db export <name> [file]" "export a dump"
+  hcmd "db shell [name]"         "open the mysql client"
+  hcmd "db login"                "save the credentials (no more passwords)"
+  hcmd "db logout"               "remove the saved credentials"
+  hnote 'all accept --on <instance> (default: %s)' "$DEFAULT_DB"
   echo
-  section "$C_ORG" "Condivisione (ngrok)"
-  hcmd "share <dominio>"         "rende pubblico il sito con ngrok"
-  hcmd "share"                   "cosa è condiviso e comandi per il base URL"
-  hcmd "share stop"              "chiude il tunnel e ripristina Apache"
-  hcmd "share url <indirizzo>"   "salva il dominio statico di ngrok"
+  section "$C_ORG" "Sharing (ngrok)"
+  hcmd "share <domain>"          "make the site public with ngrok"
+  hcmd "share"                   "what is shared and base URL commands"
+  hcmd "share stop"              "close the tunnel and restore Apache"
+  hcmd "share url <address>"     "save the ngrok static domain"
   echo
-  section "$C_PNK" "Log"
-  hcmd "logs <sito|apache|php@X.Y> [-f]" "ultime righe del log (-f per seguirlo)"
-  hcmd "logs size"               "i log più grandi e il totale"
-  hcmd "logs clear [cosa]"       "svuota i log: all, apache, php, php@X.Y o un sito"
+  section "$C_PNK" "Logs"
+  hcmd "logs <site|apache|php@X.Y> [-n N] [-f]" "last lines of the log (-f to follow it)"
+  hcmd "logs size"               "the biggest logs and the total"
+  hcmd "logs clear [what]"       "clear logs: all, apache, php, php@X.Y or a site"
   echo
-  section "$C_ORG" "Manutenzione"
-  hcmd "doctor"                  "controlla l'ambiente"
-  hcmd "rebuild"                 "rigenera vhost e configurazioni"
-  hcmd "init"                    "crea la configurazione iniziale"
-  hcmd "import-mamp [--dry-run]" "importa i siti da MAMP PRO"
-  hcmd "version"                 "versione di devhost"
+  section "$C_GRN" "AI assistants (MCP)"
+  hcmd "mcp"                     "start the MCP server (used by the AI client)"
+  hcmd "mcp setup"               "configuration for Claude, Cursor and other clients"
   echo
-  section "$C_GRN" "Esempi"
-  echo "  ${C_DIM}devhost php negozio.local 7.4${C_0}"
+  section "$C_ORG" "Maintenance"
+  hcmd "doctor"                  "check the environment"
+  hcmd "rebuild"                 "regenerate vhosts and configurations"
+  hcmd "init"                    "create the initial configuration"
+  hcmd "import-mamp [--dry-run]" "import the sites from MAMP PRO"
+  hcmd "version"                 "devhost version"
+  echo
+  section "$C_GRN" "Examples"
+  echo "  ${C_DIM}devhost php shop.local 7.4${C_0}"
   echo "  ${C_DIM}devhost logs blog.local -f${C_0}"
-  echo "  ${C_DIM}devhost db import negozio dump.sql.gz --on mysql84${C_0}"
+  echo "  ${C_DIM}devhost db import shop dump.sql.gz --on mysql84${C_0}"
   echo "  ${C_DIM}devhost php xdebug 8.3 on${C_0}"
   echo
-  echo "${C_DIM}Configurazione: $DEVHOST_HOME${C_0}"
+  hnote 'Configuration: %s' "$DEVHOST_HOME"
+  hnote 'Language: %s (DEVHOST_LANG=en|it, or UI_LANG in the configuration)' "$UI_LANG"
 }
+
+# ---------------------------------------------------------------- i18n catalog
+# >>> i18n catalog (generated by tools/gen-i18n.py from i18n/it.txt: do not edit) >>>
+_it() {
+  case "$1" in
+    "Installing the mkcert local CA (macOS will ask for your password)…") _T="Installo la CA locale di mkcert (macOS chiederà la password)…" ;;
+    "Updating %s (administrator password needed)") _T="Aggiorno %s (serve la password di amministratore)" ;;
+    "Importing %s into %s (%s)…") _T="Importo %s in %s (%s)…" ;;
+    "Dry run, nothing changed: %s to import, %s skipped. All will use PHP %s and database %s.") _T="Prova senza modifiche: %s da importare, %s saltati. Tutti useranno PHP %s e il database %s." ;;
+    "To import for real: devhost import-mamp --php %s") _T="Per importare davvero: devhost import-mamp --php %s" ;;
+    "After saving, run: devhost rebuild") _T="Dopo aver salvato lancia: devhost rebuild" ;;
+    "Installing Xdebug for PHP %s (shivammathur/extensions/xdebug@%s)…") _T="Installo Xdebug per PHP %s (shivammathur/extensions/xdebug@%s)…" ;;
+    "php -m: xdebug loaded") _T="php -m: xdebug caricato" ;;
+    "php -m: xdebug not loaded") _T="php -m: xdebug non caricato" ;;
+    "%s sites to change. To apply: devhost php suggest --apply  (with --except a,b to skip some)") _T="%s siti da cambiare. Per applicare: devhost php suggest --apply  (con --except a,b per escluderne alcuni)" ;;
+    "Nothing changed") _T="Nessuna modifica" ;;
+    "After saving: devhost restart php@%s") _T="Dopo aver salvato: devhost restart php@%s" ;;
+    "Mailpit restarts by itself at login (brew services)") _T="Mailpit riparte da solo al login (brew services)" ;;
+    "MySQL instances keep their own startup services") _T="Le istanze MySQL hanno già i loro servizi di avvio" ;;
+    "PHP-FPM %s already running (port %s)") _T="PHP-FPM %s già attivo (porta %s)" ;;
+    "PHP-FPM %s started (port %s)") _T="PHP-FPM %s avviato (porta %s)" ;;
+    "PHP-FPM %s stopped") _T="PHP-FPM %s fermato" ;;
+    "Apache already running") _T="Apache già attivo" ;;
+    "Apache started (ports %s/%s)") _T="Apache avviato (porte %s/%s)" ;;
+    "Apache already stopped") _T="Apache già fermo" ;;
+    "Apache stopped") _T="Apache fermato" ;;
+    "Apache reloaded") _T="Apache ricaricato" ;;
+    "Certificate created for %s") _T="Certificato creato per %s" ;;
+    "Local CA installed: devhost certificates are trusted by Safari, Chrome and Firefox") _T="CA locale installata: i certificati devhost sono fidati da Safari, Chrome e Firefox" ;;
+    "%s already up to date") _T="%s già allineato" ;;
+    "%s updated") _T="%s aggiornato" ;;
+    "%s already running (port %s)") _T="%s già attivo (porta %s)" ;;
+    "%s started (port %s)") _T="%s avviato (porta %s)" ;;
+    "%s already stopped") _T="%s già fermo" ;;
+    "%s stopped") _T="%s fermato" ;;
+    "Credentials saved for %s (%s, readable only by you)") _T="Credenziali salvate per %s (%s, leggibile solo da te)" ;;
+    "Credentials for %s removed") _T="Credenziali di %s rimosse" ;;
+    "Database %s created on %s") _T="Database %s creato su %s" ;;
+    "Database %s deleted") _T="Database %s eliminato" ;;
+    "Import completed") _T="Import completato" ;;
+    "Exported to %s") _T="Esportato in %s" ;;
+    "Existing configuration kept: %s") _T="Configurazione esistente mantenuta: %s" ;;
+    "Created %s") _T="Creato %s" ;;
+    "devhost ready in %s") _T="devhost pronto in %s" ;;
+    "Site %s created (PHP %s)") _T="Sito %s creato (PHP %s)" ;;
+    "Wrote %s") _T="Scritto %s" ;;
+    "Site %s removed (project files and databases untouched)") _T="Sito %s rimosso (file del progetto e database non toccati)" ;;
+    "Imported %s sites, %s skipped, %s errors") _T="Importati %s siti, %s saltati, %s errori" ;;
+    "Tunnel closed: %s is no longer public") _T="Tunnel chiuso: %s non è più pubblico" ;;
+    "ngrok domain saved: https://%s") _T="Dominio ngrok salvato: https://%s" ;;
+    "Site %s enabled") _T="Sito %s attivato" ;;
+    "Site %s disabled") _T="Sito %s disattivato" ;;
+    "Xdebug on for PHP %s (port 9003, activated only by the trigger)") _T="Xdebug acceso per PHP %s (porta 9003, si attiva solo con il trigger)" ;;
+    "Xdebug is not installed for PHP %s") _T="Xdebug non è installato per PHP %s" ;;
+    "Xdebug off for PHP %s") _T="Xdebug spento per PHP %s" ;;
+    "All recognized sites already use the suggested version") _T="Tutti i siti riconosciuti usano già la versione consigliata" ;;
+    "Updated %s sites") _T="Aggiornati %s siti" ;;
+    "PHP %s: level %s (%s)") _T="PHP %s: livello %s (%s)" ;;
+    "%s: back to the level of PHP %s (%s)") _T="%s: torna al livello di PHP %s (%s)" ;;
+    "%s: level %s (%s)") _T="%s: livello %s (%s)" ;;
+    "%s now uses PHP %s") _T="%s ora usa PHP %s" ;;
+    "Mailpit already running (http://localhost:%s)") _T="Mailpit già attivo (http://localhost:%s)" ;;
+    "Mailpit started (http://localhost:%s)") _T="Mailpit avviato (http://localhost:%s)" ;;
+    "Mailpit already stopped") _T="Mailpit già fermo" ;;
+    "Mailpit stopped (PHP emails now fail, they are not sent)") _T="Mailpit fermato (le email PHP ora falliscono, non escono)" ;;
+    "Autostart on: Apache and PHP start when the Mac boots") _T="Avvio automatico attivo: Apache e PHP partono all'accensione del Mac" ;;
+    "Autostart already off") _T="Avvio automatico già disattivato" ;;
+    "Autostart off (running services stay on until the next reboot)") _T="Avvio automatico disattivato (i servizi attivi restano accesi fino al prossimo riavvio)" ;;
+    "Cleared %s log files (%s), freed %s") _T="Svuotati %s file di log (%s), liberati %s" ;;
+    "Apache (brew): %s") _T="Apache brew: %s" ;;
+    "mkcert found") _T="mkcert presente" ;;
+    "mkcert local CA installed") _T="CA locale mkcert installata" ;;
+    "Apache configuration valid") _T="Configurazione Apache valida" ;;
+    "Mailpit running: emails stay on the Mac") _T="Mailpit attivo: le email restano sul Mac" ;;
+    "No problems") _T="Nessun problema" ;;
+    "Configurations regenerated") _T="Configurazioni rigenerate" ;;
+    "%s: no service configured, start it by hand") _T="%s: nessun servizio configurato, avvialo a mano" ;;
+    "%s: no service configured, stop it by hand") _T="%s: nessun servizio configurato, fermalo a mano" ;;
+    "This WordPress is a multisite: subsite addresses are in the database and cannot be changed this way.") _T="Questo WordPress è multisite: gli indirizzi dei sottositi sono nel database e non si cambiano così." ;;
+    "mkcert CA not installed: devhost ssl setup") _T="CA mkcert non installata: devhost ssl setup" ;;
+    "PHP %s does not start (missing libraries): brew reinstall shivammathur/php/php@%s") _T="PHP %s non parte (librerie mancanti): brew reinstall shivammathur/php/php@%s" ;;
+    "php@%s points to PHP %s: brew install shivammathur/php/php@%s") _T="php@%s punta a PHP %s: brew install shivammathur/php/php@%s" ;;
+    "%s is not in %s: devhost hosts sync") _T="%s non è in %s: devhost hosts sync" ;;
+    "Mailpit stopped: devhost start mail") _T="Mailpit fermo: devhost start mail" ;;
+    "Autostart copy is outdated: devhost autostart on") _T="Copia per l'avvio automatico non aggiornata: devhost autostart on" ;;
+    "%s problems found") _T="%s problemi trovati" ;;
+    "Invalid PHP version: %s (format X.Y)") _T="Versione PHP non valida: %s (formato X.Y)" ;;
+    "PHP %s is not installed (brew install shivammathur/php/php@%s)") _T="PHP %s non installato (brew install shivammathur/php/php@%s)" ;;
+    "PHP %s is installed but does not start (missing libraries). Try: brew reinstall shivammathur/php/php@%s") _T="PHP %s installato ma non parte (librerie mancanti). Prova: brew reinstall shivammathur/php/php@%s" ;;
+    "php@%s is actually PHP %s: install the right version with brew install shivammathur/php/php@%s") _T="php@%s in realtà è PHP %s: installa la versione giusta con brew install shivammathur/php/php@%s" ;;
+    "PHP-FPM %s did not start: see %s") _T="PHP-FPM %s non partito: vedi %s" ;;
+    "Invalid Apache configuration:") _T="Configurazione Apache non valida:" ;;
+    "Apache did not start: see %s") _T="Apache non partito: vedi %s" ;;
+    "Invalid Apache configuration, reload cancelled:") _T="Configurazione Apache non valida, reload annullato:" ;;
+    "%s is not answering on port %s") _T="%s non risponde sulla porta %s" ;;
+    "Mailpit not installed: brew install mailpit") _T="Mailpit non installato: brew install mailpit" ;;
+    "Mailpit is not answering on port %s") _T="Mailpit non risponde sulla porta %s" ;;
+    "Apache (brew) missing: brew install httpd") _T="Apache brew mancante: brew install httpd" ;;
+    "mkcert missing: brew install mkcert nss") _T="mkcert mancante: brew install mkcert nss" ;;
+    "Apache configuration: %s") _T="Configurazione Apache: %s" ;;
+    "PHP %s is used by at least one site but is not usable") _T="PHP %s usato da almeno un sito ma non utilizzabile" ;;
+    "Port %s is used by another process (MAMP Apache?)") _T="Porta %s occupata da un altro processo (Apache di MAMP?)" ;;
+    "Mailpit missing: brew install mailpit") _T="Mailpit mancante: brew install mailpit" ;;
+    "Unknown command: %s") _T="Comando sconosciuto: %s" ;;
+    "devhost is not initialized. Run: devhost init") _T="devhost non è inizializzato. Lancia: devhost init" ;;
+    "Site not found: %s") _T="Sito non trovato: %s" ;;
+    "Administrator rights are needed for ports %s/%s") _T="Servono i permessi di amministratore per le porte %s/%s" ;;
+    "mkcert not found: brew install mkcert nss") _T="mkcert non trovato: brew install mkcert nss" ;;
+    "mkcert failed for %s") _T="mkcert ha fallito per %s" ;;
+    "Cannot write %s") _T="Impossibile scrivere %s" ;;
+    "Unknown database instance: %s (configured: %s)") _T="Istanza database sconosciuta: %s (configurate: %s)" ;;
+    "Login to %s failed with user %s: credentials not saved") _T="Accesso a %s non riuscito con l'utente %s: credenziali non salvate" ;;
+    "Usage: devhost db create <name> [--on instance]") _T="Uso: devhost db create <nome> [--on istanza]" ;;
+    "Usage: devhost db drop <name> [--on instance]") _T="Uso: devhost db drop <nome> [--on istanza]" ;;
+    "Usage: devhost db import <name> <file.sql|file.sql.gz> [--on instance]") _T="Uso: devhost db import <nome> <file.sql|file.sql.gz> [--on istanza]" ;;
+    "Usage: devhost db export <name> [file.sql.gz] [--on instance]") _T="Uso: devhost db export <nome> [file.sql.gz] [--on istanza]" ;;
+    "Usage: devhost add <domain> --root <path> [--php X.Y] [--db instance] [--alias a,b] [--project dir] [--no-ssl]") _T="Uso: devhost add <dominio> --root <path> [--php X.Y] [--db istanza] [--alias a,b] [--project dir] [--no-ssl]" ;;
+    "Invalid domain: %s") _T="Dominio non valido: %s" ;;
+    "Site %s already exists (use devhost edit or devhost remove)") _T="Il sito %s esiste già (usa devhost edit o devhost remove)" ;;
+    "Unknown option: %s") _T="Opzione sconosciuta: %s" ;;
+    "Missing --root <public folder of the site>") _T="Manca --root <cartella pubblica del sito>" ;;
+    "Folder not found: %s") _T="Cartella non trovata: %s" ;;
+    "Invalid alias: %s (did you mean --php %s?)") _T="Alias non valido: %s (forse volevi --php %s?)" ;;
+    "Usage: devhost remove <domain> [--keep-cert]") _T="Uso: devhost remove <dominio> [--keep-cert]" ;;
+    "Reading the MAMP PRO configuration needs python3 (xcode-select --install)") _T="Per leggere la configurazione di MAMP PRO serve python3 (xcode-select --install)" ;;
+    "MAMP PRO configuration not found: %s") _T="Configurazione MAMP PRO non trovata: %s" ;;
+    "Usage: devhost import-mamp [--dry-run] [--php X.Y] [--db instance] [--only a.local,b.local]") _T="Uso: devhost import-mamp [--dry-run] [--php X.Y] [--db istanza] [--only a.local,b.local]" ;;
+    "Usage: devhost share url <ngrok address>, e.g. devhost share url https://name.ngrok-free.dev") _T="Uso: devhost share url <indirizzo ngrok>, es. devhost share url https://nome.ngrok-free.dev" ;;
+    "ngrok domain not set: devhost share url <address>") _T="Dominio ngrok non impostato: devhost share url <indirizzo>" ;;
+    "ngrok not found: brew install ngrok") _T="ngrok non trovato: brew install ngrok" ;;
+    "Apache is not running: devhost start") _T="Apache non è attivo: devhost start" ;;
+    "You are already sharing %s: close it first with devhost share stop") _T="Stai già condividendo %s: chiudi prima con devhost share stop" ;;
+    "Site %s is disabled") _T="Il sito %s è disattivato" ;;
+    "Usage: devhost info <domain>") _T="Uso: devhost info <dominio>" ;;
+    "Usage: devhost edit <domain>") _T="Uso: devhost edit <dominio>" ;;
+    "Usage: devhost %s <domain>") _T="Uso: devhost %s <dominio>" ;;
+    "Usage: devhost php xdebug <X.Y> on|off") _T="Uso: devhost php xdebug <X.Y> on|off" ;;
+    "Homebrew does not trust the tap yet. Allow it yourself with: brew trust shivammathur/extensions  and run again") _T="Homebrew non si fida ancora del tap. Autorizzalo tu con: brew trust shivammathur/extensions  e poi rilancia" ;;
+    "Installation failed: see %s") _T="Installazione non riuscita: vedi %s" ;;
+    "Xdebug file not found in %s") _T="File di Xdebug non trovato in %s" ;;
+    "Usage: devhost php suggest [--apply] [--yes] [--only a,b] [--except a,b]") _T="Uso: devhost php suggest [--apply] [--yes] [--only a,b] [--except a,b]" ;;
+    "Usage: devhost php level [<X.Y>|<domain>] [all|dev|warn|error|none|default]") _T="Uso: devhost php level [<X.Y>|<dominio>] [all|dev|warn|error|none|default]" ;;
+    "Invalid level: %s (use: %s)") _T="Livello non valido: %s (usa: %s)" ;;
+    "Neither a PHP version nor a site: %s") _T="Non è né una versione PHP né un sito: %s" ;;
+    "Usage: devhost php ini <X.Y>") _T="Uso: devhost php ini <X.Y>" ;;
+    "Not found: %s") _T="Non trovato: %s" ;;
+    "Usage: devhost php <domain> <X.Y>") _T="Uso: devhost php <dominio> <X.Y>" ;;
+    "Email catching is off (MAIL_CATCH=no in %s)") _T="Cattura email disattivata (MAIL_CATCH=no in %s)" ;;
+    "devhost boot must be run by launchd as root") _T="devhost boot va eseguito da launchd come root" ;;
+    "DEVHOST_USER missing") _T="DEVHOST_USER mancante" ;;
+    "Run devhost autostart on without sudo: it asks for the password itself") _T="Lancia devhost autostart on senza sudo: la password la chiede lui" ;;
+    "Administrator rights are needed") _T="Servono i permessi di amministratore" ;;
+    "launchctl did not load %s") _T="launchctl non ha caricato %s" ;;
+    "Usage: devhost autostart [on|off|status]") _T="Uso: devhost autostart [on|off|status]" ;;
+    "No logs found for: %s") _T="Nessun log trovato per: %s" ;;
+    "Cannot clear the Apache logs") _T="Impossibile svuotare i log di Apache" ;;
+    "Usage: devhost logs [site|apache|php@X.Y] [-n lines] [-f]") _T="Uso: devhost logs [sito|apache|php@X.Y] [-n righe] [-f]" ;;
+    "No log: %s") _T="Nessun log: %s" ;;
+    "MCP server not found: %s (it is in the mcp folder of the repository)") _T="Server MCP non trovato: %s (è nella cartella mcp del repository)" ;;
+    "The MCP server needs python3 (xcode-select --install)") _T="Il server MCP richiede python3 (xcode-select --install)" ;;
+    "Usage: devhost mcp [setup]") _T="Uso: devhost mcp [setup]" ;;
+    "Usage: devhost hosts sync") _T="Uso: devhost hosts sync" ;;
+    "[y/N]") _T="[s/N]" ;;
+    "devhost needs your administrator password to change system settings (Apache on ports 80/443, /etc/hosts).") _T="devhost ha bisogno della password di amministratore per modificare le impostazioni di sistema (Apache sulle porte 80/443, /etc/hosts)." ;;
+    "everything: errors, warnings, notices, deprecations") _T="tutto: errori, warning, notice, deprecated" ;;
+    "errors, warnings and notices (no deprecations)") _T="errori, warning e notice (senza deprecated)" ;;
+    "errors and warnings") _T="errori e warning" ;;
+    "fatal errors only") _T="solo errori fatali" ;;
+    "nothing") _T="niente" ;;
+    "enabled") _T="attivo" ;;
+    "disabled") _T="disattivato" ;;
+    "Site") _T="Sito" ;;
+    "Status") _T="Stato" ;;
+    "Usage: devhost ssl setup | devhost ssl <domain> | devhost ssl renew-all") _T="Uso: devhost ssl setup | devhost ssl <dominio> | devhost ssl renew-all" ;;
+    "MySQL user for %s [root]:") _T="Utente MySQL per %s [root]:" ;;
+    "Password (not shown):") _T="Password (non viene mostrata):" ;;
+    "Usage: devhost db <command> [--on instance]   (instances: %s; default %s)") _T="Uso: devhost db <comando> [--on istanza]   (istanze: %s; default %s)" ;;
+    "list the databases") _T="elenca i database" ;;
+    "create a utf8mb4 database") _T="crea un database utf8mb4" ;;
+    "delete a database (asks for confirmation)") _T="elimina un database (chiede conferma)" ;;
+    "import a dump") _T="importa un dump" ;;
+    "export (default name-date.sql.gz)") _T="esporta (default nome-data.sql.gz)" ;;
+    "open the mysql client") _T="apre il client mysql" ;;
+    "save user and password (verified) for the instance") _T="salva utente e password (verificati) per l'istanza" ;;
+    "remove the saved credentials") _T="rimuove le credenziali salvate" ;;
+    "Next steps:") _T="Prossimi passi:" ;;
+    "once: makes the certificates trusted") _T="una volta: rende fidati i certificati" ;;
+    "in ~/.zshrc: per-folder PHP in the terminal") _T="nel ~/.zshrc: PHP per cartella nel terminale" ;;
+    "skipped") _T="saltato" ;;
+    "import") _T="importa" ;;
+    "imported") _T="importato" ;;
+    "error") _T="errore" ;;
+    "SITE") _T="SITO" ;;
+    "RESULT") _T="ESITO" ;;
+    "DETAILS") _T="DETTAGLIO" ;;
+    "MAMP default host") _T="host predefinito di MAMP" ;;
+    "invalid name") _T="nome non valido" ;;
+    "already in devhost") _T="già presente in devhost" ;;
+    "missing folder: %s") _T="cartella mancante: %s" ;;
+    "(not a .local domain: locally it replaces the real one)") _T="(dominio non .local: in locale sostituisce quello reale)" ;;
+    "The base URL is stored in the database: it must be changed for as long as the tunnel is open.") _T="Il base URL è salvato nel database: va cambiato per tutta la durata del tunnel." ;;
+    "Before:") _T="Prima:" ;;
+    "After (restore):") _T="Dopo (ripristino):" ;;
+    "Add to wp-config.php, before \"That's all, stop editing\". It only applies to the tunnel,") _T="Aggiungi a wp-config.php, prima di \"That's all, stop editing\". Vale solo per il tunnel," ;;
+    "so you can leave it there:") _T="quindi puoi anche lasciarlo lì:" ;;
+    "In config.php, right after the line \$CFG->wwwroot = ...:") _T="In config.php, subito dopo la riga \$CFG->wwwroot = ...:" ;;
+    "the site") _T="il sito" ;;
+    "ngrok domain:") _T="dominio ngrok:" ;;
+    "not set (devhost share url <address>)") _T="non impostato (devhost share url <indirizzo>)" ;;
+    "shared now:") _T="condiviso ora:" ;;
+    "no site") _T="nessun sito" ;;
+    "Usage: devhost share <domain> | share url <address> | share stop") _T="Uso: devhost share <dominio> | share url <indirizzo> | share stop" ;;
+    "Tunnel for %s") _T="Tunnel per %s" ;;
+    "public address:") _T="indirizzo pubblico:" ;;
+    "local site:") _T="sito locale:" ;;
+    "These commands stay visible with: devhost share") _T="Questi comandi restano visibili con: devhost share" ;;
+    "Ctrl-C closes the tunnel: devhost restores the Apache configuration by itself.") _T="Ctrl-C per chiudere il tunnel: devhost ripristina da solo la configurazione di Apache." ;;
+    "Press Enter to start ngrok") _T="Premi Invio per avviare ngrok" ;;
+    "(Ctrl-C to cancel)…") _T="(Ctrl-C per annullare)…" ;;
+    "Sites (%s)") _T="Siti (%s)" ;;
+    "DOMAIN") _T="DOMINIO" ;;
+    "STATE") _T="STATO" ;;
+    "running") _T="attivo" ;;
+    "stopped") _T="fermo" ;;
+    "custom") _T="personalizzato" ;;
+    "from the PHP version") _T="della versione PHP" ;;
+    "FPM port %s, %s") _T="FPM porta %s, %s" ;;
+    "port %s") _T="porta %s" ;;
+    "expires %s") _T="scadenza %s" ;;
+    "on") _T="acceso" ;;
+    "off") _T="spento" ;;
+    "not installed") _T="non installato" ;;
+    "Usage: devhost php xdebug <X.Y> on|off. Debugger port: 9003") _T="Uso: devhost php xdebug <X.Y> on|off. Porta del debugger: 9003" ;;
+    "APPLICATION") _T="APPLICAZIONE" ;;
+    "CURRENT") _T="ATTUALE" ;;
+    "SUGGESTED") _T="CONSIGLIATA" ;;
+    "NOTES") _T="NOTE" ;;
+    "not recognized") _T="non riconosciuta" ;;
+    "left as is") _T="lasciato com'è" ;;
+    "PHP %s does not work: install it with brew") _T="PHP %s non funziona: installalo con brew" ;;
+    "PHP %s not available") _T="PHP %s non disponibile" ;;
+    "Levels: all, dev, warn, error, none. Usage: devhost php level <X.Y|domain> <level|default>") _T="Livelli: all, dev, warn, error, none. Uso: devhost php level <X.Y|dominio> <livello|default>" ;;
+    "VERS") _T="VERS" ;;
+    "ACTUAL") _T="REALE" ;;
+    "PORT") _T="PORTA" ;;
+    "SITES") _T="SITI" ;;
+    "broken") _T="rotta" ;;
+    "php in the terminal:") _T="php nel terminale:" ;;
+    "none") _T="nessuno" ;;
+    "version:") _T="versione:" ;;
+    "none (the default php is used)") _T="nessuno (si usa il php di default)" ;;
+    "Usage: devhost php list | which | ini <X.Y> | <domain> <X.Y>") _T="Uso: devhost php list | which | ini <X.Y> | <dominio> <X.Y>" ;;
+    "on (%s)") _T="attivo (%s)" ;;
+    "the copy used at boot is outdated: devhost autostart on") _T="la copia usata all'avvio è vecchia: devhost autostart on" ;;
+    "ports %s/%s") _T="porte %s/%s" ;;
+    "stopped (used by at least one site)") _T="fermo (usato da almeno un sito)" ;;
+    "stopped: PHP emails fail (devhost start mail)") _T="fermo: le email PHP falliscono (devhost start mail)" ;;
+    "SIZE") _T="DIMENSIONE" ;;
+    "FILE") _T="FILE" ;;
+    "total") _T="totale" ;;
+    "SERVICE") _T="SERVIZIO" ;;
+    "PROCESSES") _T="PROCESSI" ;;
+    "Claude Code:") _T="Claude Code:" ;;
+    "Claude Desktop, Cursor, Windsurf and other clients (JSON configuration):") _T="Claude Desktop, Cursor, Windsurf e altri client (configurazione JSON):" ;;
+    "(current values not read: check with bin/magento config:show web)") _T="(valori attuali non letti: controlla con bin/magento config:show web)" ;;
+    "Application not recognized: if it uses an absolute address, set it to %s") _T="Applicazione non riconosciuta: se usa un indirizzo assoluto, impostalo su %s" ;;
+    "none: every site uses the level of its PHP version") _T="nessuno: tutti usano il livello della loro versione" ;;
+    "○ off: devhost autostart on") _T="○ disattivato: devhost autostart on" ;;
+    "last boot: %s") _T="ultimo avvio: %s" ;;
+    "Server: %s") _T="Server: %s" ;;
+    "Without a terminal, administrator actions show a macOS password dialog.") _T="Senza terminale, le azioni da amministratore mostrano una finestra di macOS per la password." ;;
+    "services: apache, php, php@X.Y, mail, db, %s") _T="servizi: apache, php, php@X.Y, mail, db, %s" ;;
+    "options: --php X.Y  --db instance  --alias a,b  --project dir  --no-ssl") _T="opzioni: --php X.Y  --db istanza  --alias a,b  --project dir  --no-ssl" ;;
+    "options: --yes  --only a,b  --except a,b") _T="opzioni: --yes  --only a,b  --except a,b" ;;
+    "in ~/.zshrc: eval \"\$(devhost shell-init)\"") _T="nel ~/.zshrc: eval \"\$(devhost shell-init)\"" ;;
+    "levels: all, dev, warn, error, none; default = back to the version level") _T="livelli: all, dev, warn, error, none; default = torna al livello della versione" ;;
+    "PHP emails stay on the Mac: http://localhost:%s") _T="le email di PHP restano sul Mac: http://localhost:%s" ;;
+    "all accept --on <instance> (default: %s)") _T="tutti accettano --on <istanza> (default: %s)" ;;
+    "Configuration: %s") _T="Configurazione: %s" ;;
+    "Language: %s (DEVHOST_LANG=en|it, or UI_LANG in the configuration)") _T="Lingua: %s (DEVHOST_LANG=en|it, oppure UI_LANG nella configurazione)" ;;
+    "PERMANENTLY delete database %s on %s?") _T="Eliminare DEFINITIVAMENTE il database %s su %s?" ;;
+    "Change the PHP version of %s sites?") _T="Cambiare la versione PHP di %s siti?" ;;
+    "aliases:") _T="alias:" ;;
+    "root:") _T="root:" ;;
+    "project:") _T="progetto:" ;;
+    "php:") _T="php:" ;;
+    "errors:") _T="errori:" ;;
+    "database:") _T="database:" ;;
+    "ssl:") _T="ssl:" ;;
+    "state:") _T="stato:" ;;
+    "config:") _T="config:" ;;
+    "vhost:") _T="vhost:" ;;
+    "log:") _T="log:" ;;
+    "Magento: base URL") _T="Magento: base URL" ;;
+    "WordPress: base URL") _T="WordPress: base URL" ;;
+    "Moodle: wwwroot") _T="Moodle: wwwroot" ;;
+    "Sharing with ngrok") _T="Condivisione con ngrok" ;;
+    "Xdebug by PHP version") _T="Xdebug per versione PHP" ;;
+    "Suggested PHP versions") _T="Versioni PHP consigliate" ;;
+    "Error level per PHP version") _T="Livello errori per versione PHP" ;;
+    "Sites with a custom level") _T="Siti con livello personalizzato" ;;
+    "PHP versions") _T="Versioni PHP" ;;
+    "Autostart") _T="Avvio automatico" ;;
+    "Web") _T="Web" ;;
+    "Database") _T="Database" ;;
+    "Email") _T="Email" ;;
+    "Logs") _T="Log" ;;
+    "Memory") _T="Memoria" ;;
+    "Environment check") _T="Controllo ambiente" ;;
+    "MCP server for AI assistants") _T="Server MCP per gli assistenti AI" ;;
+    "Services") _T="Servizi" ;;
+    "Sites") _T="Siti" ;;
+    "PHP") _T="PHP" ;;
+    "PHP: debugging and errors") _T="PHP: debug ed errori" ;;
+    "SSL / DNS") _T="SSL / DNS" ;;
+    "Sharing (ngrok)") _T="Condivisione (ngrok)" ;;
+    "AI assistants (MCP)") _T="Assistenti AI (MCP)" ;;
+    "Maintenance") _T="Manutenzione" ;;
+    "Examples") _T="Esempi" ;;
+    "start (default: mail, PHP in use, apache)") _T="avvia (default: mail, PHP usati, apache)" ;;
+    "stop (default: apache and PHP)") _T="ferma (default: apache e PHP)" ;;
+    "restart") _T="riavvia" ;;
+    "status of the services") _T="stato dei servizi" ;;
+    "RAM used by each service") _T="RAM usata da ogni servizio" ;;
+    "start at boot (no argument: status)") _T="avvio automatico all'accensione (senza argomenti: stato)" ;;
+    "list of the sites") _T="elenco dei siti" ;;
+    "site details") _T="dettagli del sito" ;;
+    "create a site with an SSL certificate") _T="crea un sito con certificato SSL" ;;
+    "remove the site (files and databases stay)") _T="rimuove il sito (file e database restano)" ;;
+    "open the site configuration") _T="apre la configurazione del sito" ;;
+    "open the site in the browser") _T="apre il sito nel browser" ;;
+    "enable or disable the site") _T="attiva o disattiva il sito" ;;
+    "change the site's PHP version") _T="cambia versione PHP del sito" ;;
+    "suggested version for each site (Magento, WP, Moodle)") _T="versione consigliata per ogni sito (Magento, WP, Moodle)" ;;
+    "installed versions, ports, status") _T="versioni installate, porte, stato" ;;
+    "which php the terminal uses and why") _T="quale php usa il terminale e perché" ;;
+    "open php.ini") _T="apre il php.ini" ;;
+    "per-folder PHP in the terminal (.php-version file)") _T="PHP per cartella nel terminale (file .php-version)" ;;
+    "Xdebug status for each version") _T="stato di Xdebug per ogni versione" ;;
+    "turn Xdebug on or off (port 9003, with trigger)") _T="accende o spegne Xdebug (porta 9003, con trigger)" ;;
+    "current error levels") _T="livelli di errore attuali" ;;
+    "level of a PHP version") _T="livello di una versione PHP" ;;
+    "level of a single site") _T="livello di un solo sito" ;;
+    "open Mailpit with the emails sent by the sites") _T="apre Mailpit con le email inviate dai siti" ;;
+    "install the local CA (once)") _T="installa la CA locale (una volta)" ;;
+    "regenerate the site certificate") _T="rigenera il certificato del sito" ;;
+    "regenerate all certificates") _T="rigenera tutti i certificati" ;;
+    "align /etc/hosts with the sites") _T="riallinea /etc/hosts ai siti" ;;
+    "import a dump (.sql or .sql.gz)") _T="importa un dump (.sql o .sql.gz)" ;;
+    "export a dump") _T="esporta un dump" ;;
+    "save the credentials (no more passwords)") _T="salva le credenziali (niente più password)" ;;
+    "make the site public with ngrok") _T="rende pubblico il sito con ngrok" ;;
+    "what is shared and base URL commands") _T="cosa è condiviso e comandi per il base URL" ;;
+    "close the tunnel and restore Apache") _T="chiude il tunnel e ripristina Apache" ;;
+    "save the ngrok static domain") _T="salva il dominio statico di ngrok" ;;
+    "last lines of the log (-f to follow it)") _T="ultime righe del log (-f per seguirlo)" ;;
+    "the biggest logs and the total") _T="i log più grandi e il totale" ;;
+    "clear logs: all, apache, php, php@X.Y or a site") _T="svuota i log: all, apache, php, php@X.Y o un sito" ;;
+    "start the MCP server (used by the AI client)") _T="avvia il server MCP (lo usa il client AI)" ;;
+    "configuration for Claude, Cursor and other clients") _T="configurazione per Claude, Cursor e altri client" ;;
+    "check the environment") _T="controlla l'ambiente" ;;
+    "regenerate vhosts and configurations") _T="rigenera vhost e configurazioni" ;;
+    "create the initial configuration") _T="crea la configurazione iniziale" ;;
+    "import the sites from MAMP PRO") _T="importa i siti da MAMP PRO" ;;
+    "devhost version") _T="versione di devhost" ;;
+    "Apache not found: scoop install apache") _T="Apache non trovato: scoop install apache" ;;
+    "ports %s, %s") _T="porte %s, %s" ;;
+    "PORTS") _T="PORTE" ;;
+    "%s/%s processes, ports %s") _T="%s/%s processi, porte %s" ;;
+    "on (scheduled task %s, at sign-in)") _T="attivo (operazione pianificata %s, all'accesso)" ;;
+    "PHP %s already running") _T="PHP %s già attivo" ;;
+    "PHP %s started (%s processes, ports %s)") _T="PHP %s avviato (%s processi, porte %s)" ;;
+    "PHP %s stopped") _T="PHP %s fermato" ;;
+    "Local CA installed: devhost certificates are trusted by the browsers") _T="CA locale installata: i certificati devhost sono fidati dai browser" ;;
+    "Created %s (check the MySQL paths in Db)") _T="Creato %s (controlla i percorsi di MySQL in Db)" ;;
+    "PHP %s ready") _T="PHP %s pronto" ;;
+    "Credentials saved for %s (%s)") _T="Credenziali salvate per %s (%s)" ;;
+    "Tunnel closed") _T="Tunnel chiuso" ;;
+    "Autostart on: Apache, PHP and Mailpit start when you sign in to Windows") _T="Avvio automatico attivo: Apache, PHP e Mailpit partono quando accedi a Windows" ;;
+    "Autostart off") _T="Avvio automatico disattivato" ;;
+    "Scoop found") _T="Scoop presente" ;;
+    "Apache (Scoop): %s") _T="Apache (Scoop): %s" ;;
+    "PHP installed: %s") _T="PHP installati: %s" ;;
+    "Mailpit running: emails stay on the PC") _T="Mailpit attivo: le email restano sul PC" ;;
+    "Installing the mkcert local CA (Windows asks to confirm the certificate)…") _T="Installo la CA locale di mkcert (Windows chiede conferma per il certificato)…" ;;
+    "Updating the hosts file: Windows asks for administrator permission") _T="Aggiorno il file hosts: Windows chiede l'autorizzazione di amministratore" ;;
+    "Installing PHP %s (scoop install versions/php%s)…") _T="Installo PHP %s (scoop install versions/php%s)…" ;;
+    "Decompressing the dump…") _T="Decomprimo il dump…" ;;
+    "%s already exists and is not devhost's: add error_reporting = %s by hand") _T="%s esiste già e non è di devhost: aggiungi a mano error_reporting = %s" ;;
+    "%s files are in use by Apache: stop it (devhost stop apache), clear them and start it again") _T="%s file in uso da Apache: fermalo (devhost stop apache), svuota e riavvia" ;;
+    "No PHP installed: devhost php install 8.3") _T="Nessun PHP installato: devhost php install 8.3" ;;
+    "%s: mysql.exe not found in %s (fix config.json)") _T="%s: mysql.exe non trovato in %s (correggi config.json)" ;;
+    "PHP %s is not installed: devhost php install %s") _T="PHP %s non installato: devhost php install %s" ;;
+    "PHP %s in %s does not start or is another version (%s)") _T="PHP %s in %s non parte o è un'altra versione (%s)" ;;
+    "PHP %s: %s of %s processes running. Check %s") _T="PHP %s: attivi %s processi su %s. Controlla %s" ;;
+    "Port %s is used by %s (PID %s). If it is System, it is IIS or an http.sys service") _T="Porta %s occupata da %s (PID %s). Se è System, è IIS o un servizio http.sys" ;;
+    "Mailpit not installed: scoop install mailpit") _T="Mailpit non installato: scoop install mailpit" ;;
+    "Scoop missing (see the README)") _T="Scoop mancante (vedi il README)" ;;
+    "Apache missing: scoop install apache") _T="Apache mancante: scoop install apache" ;;
+    "Apache module missing: mod_%s.so") _T="Modulo Apache mancante: mod_%s.so" ;;
+    "mkcert missing: scoop install mkcert") _T="mkcert mancante: scoop install mkcert" ;;
+    "PHP %s is used by at least one site but is not usable: devhost php install %s") _T="PHP %s è usato da almeno un sito ma non è utilizzabile: devhost php install %s" ;;
+    "Port %s is used by another process (PID %s)") _T="Porta %s occupata da un altro processo (PID %s)" ;;
+    "Mailpit missing: scoop install mailpit") _T="Mailpit mancante: scoop install mailpit" ;;
+    "mkcert not found: scoop install mkcert") _T="mkcert non trovato: scoop install mkcert" ;;
+    "Usage: devhost php install <X.Y>") _T="Uso: devhost php install <X.Y>" ;;
+    "Scoop not found: see the README (installing Scoop)") _T="Scoop non trovato: vedi il README (installazione di Scoop)" ;;
+    "mysql.exe not found in %s: fix Db.%s.Bin in %s") _T="mysql.exe non trovato in %s: correggi Db.%s.Bin in %s" ;;
+    "Import failed (exit code %s)") _T="Import fallito (codice %s)" ;;
+    "Export failed") _T="Export fallito" ;;
+    "ngrok not found: scoop install ngrok") _T="ngrok non trovato: scoop install ngrok" ;;
+    "The MCP server needs Python 3: scoop install python") _T="Il server MCP richiede Python 3: scoop install python" ;;
+    "php-cgi reads .user.ini again within 5 minutes (user_ini.cache_ttl); to apply now: devhost restart php") _T="php-cgi rilegge .user.ini entro 5 minuti (user_ini.cache_ttl); per applicarlo subito: devhost restart php" ;;
+    "Download it from https://xdebug.org/download (PHP %s, %s, x64) and save it as:") _T="Scaricalo da https://xdebug.org/download (PHP %s, %s, x64) e salvalo come:" ;;
+    "Then run again: devhost php xdebug %s on") _T="Poi rilancia: devhost php xdebug %s on" ;;
+    "The client starts Python directly: on Windows this is more reliable than going through PowerShell.") _T="Il client avvia Python direttamente: su Windows è più affidabile che passare da PowerShell." ;;
+    "in the PowerShell profile: devhost shell-init | Out-String | Invoke-Expression") _T="nel profilo PowerShell: devhost shell-init | Out-String | Invoke-Expression" ;;
+    "PHP emails stay on the PC: http://localhost:%s") _T="Le email di PHP restano sul PC: http://localhost:%s" ;;
+    "Language: %s (DEVHOST_LANG=en|it, or UiLang in config.json)") _T="Lingua: %s (DEVHOST_LANG=en|it, oppure UiLang in config.json)" ;;
+    "start at sign-in (no argument: status)") _T="avvio automatico all'accesso (senza argomenti: stato)" ;;
+    "install a PHP version with Scoop") _T="installa una versione PHP con Scoop" ;;
+    "align the Windows hosts file with the sites") _T="riallinea il file hosts di Windows ai siti" ;;
+  esac
+}
+# <<< i18n catalog <<<
 
 # ---------------------------------------------------------------- main
 main() {
@@ -1683,6 +2211,7 @@ main() {
     help|-h|--help) cmd_help ;;
     version|--version|-v) echo "devhost $DEVHOST_VERSION" ;;
     init) cmd_init ;;
+    mcp) cmd_mcp "$@" ;;
     *) require_init
        case "$cmd" in
          add) cmd_add "$@" ;;
@@ -1700,17 +2229,17 @@ main() {
          stats) cmd_stats ;;
          logs) cmd_logs "$@" ;;
          ssl) cmd_ssl "$@" ;;
-         hosts) [ "${1:-}" = sync ] && hosts_sync || die "Uso: devhost hosts sync" ;;
+         hosts) [ "${1:-}" = sync ] && hosts_sync || die 'Usage: devhost hosts sync' ;;
          db) cmd_db "$@" ;;
-         rebuild) rebuild; ok "Configurazioni rigenerate"; apache_reload ;;
+         rebuild) rebuild; ok 'Configurations regenerated'; apache_reload ;;
          import-mamp) cmd_import_mamp "$@" ;;
          share) cmd_share "$@" ;;
-         mail) cmd_mail ;;
+         mail) if [ "${1:-}" = --url ]; then echo "http://localhost:$MAIL_UI_PORT"; else cmd_mail; fi ;;
          autostart) cmd_autostart "$@" ;;
          boot) cmd_boot ;;
          doctor) cmd_doctor ;;
          shell-init) cmd_shell_init ;;
-         *) err "Comando sconosciuto: $cmd"; echo; cmd_help; exit 1 ;;
+         *) err 'Unknown command: %s' "$cmd"; echo; cmd_help; exit 1 ;;
        esac ;;
   esac
 }

@@ -11,7 +11,8 @@ Before changing anything read:
 
 ## Language
 
-- **Scripts** (messages, help, comments): **Italian**, with short, simple sentences.
+- **Scripts** (messages, help, comments): **English**, with short, simple sentences. Messages are format strings (`%s` in bash, `{0}` in PowerShell) with the values passed as arguments, never interpolated into the text.
+- **Italian translation:** `i18n/it.txt` (`English ||| Italian`). After adding or changing a message run `python3 tools/gen-i18n.py`: it regenerates the catalog in both scripts (atomically for `macos/devhost`). Never edit the catalog between the `i18n catalog` markers by hand.
 - **Markdown files** (README, docs, changelog, CLAUDE.md, skills): **English**.
 - **Talking with the user:** Italian.
 
@@ -40,6 +41,7 @@ Before changing anything read:
    - `remove` never deletes projects or databases.
 7. **No personal data in the repository:** no client domains, no ngrok domain, no credentials. In examples use `negozio.local` / `shop.local` and `blog.local`.
 8. **Out of scope:** OpenSearch, Redis, Docker. Don't add them without an explicit request.
+9. **MCP server** (`mcp/devhost_mcp.py`): Python 3.9 standard library only. Tools call the devhost command (with `DEVHOST_LANG=en`), validate every argument, and destructive ones require `confirm=true`. Never expose `share` or `autostart`. A new command that is useful to an AI assistant gets a tool too.
 
 ## Working with the user
 
@@ -61,9 +63,14 @@ grep -nE 'declare -A|local -A|mapfile|readarray|\$\{[a-zA-Z_]+,,\}' macos/devhos
 head -c 3 windows/devhost.ps1 | xxd
 ```
 
+```bash
+python3 tools/gen-i18n.py --check
+```
+
 - `bash -n` checks the syntax.
 - The `grep` looks for constructs bash 3.2 doesn't support and must find nothing.
 - `xxd` must show `efbbbf` (the BOM).
+- `gen-i18n.py --check` lists the messages without an Italian translation and must find nothing.
 
 To try `macos/devhost` without touching the real installation:
 

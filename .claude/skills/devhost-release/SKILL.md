@@ -14,7 +14,8 @@ Semver, starting from the current version in `macos/devhost` (`DEVHOST_VERSION="
 
 Update the version in two places:
 - `macos/devhost`: `DEVHOST_VERSION="X.Y.Z"`, with the atomic procedure;
-- `windows/devhost.ps1`: `$DevhostVersion = 'X.Y.Z-win'`, keeping BOM and CRLF.
+- `windows/devhost.ps1`: `$DevhostVersion = 'X.Y.Z-win'`, keeping BOM and CRLF;
+- `mcp/devhost_mcp.py`: `SERVER_VERSION = "X.Y.Z"`.
 
 ## 2. Changelog
 
@@ -26,6 +27,7 @@ Run the checks described in `CLAUDE.md`:
 - syntax;
 - constructs bash 3.2 doesn't support;
 - BOM of `devhost.ps1`;
+- translations: `python3 tools/gen-i18n.py --check`;
 - `init` in a temporary `DEVHOST_HOME`.
 
 Also:

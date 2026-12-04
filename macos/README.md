@@ -11,7 +11,7 @@ A Bash script compatible with macOS's `/bin/bash` 3.2. It uses Apache and PHP fr
 | macOS on Apple Silicon or Intel | tested on Apple Silicon; any macOS version supported by Homebrew should work |
 | Administrator account | `sudo` is needed for ports 80/443, `/etc/hosts`, MySQL system services and autostart |
 | [Homebrew](https://brew.sh) | installs Apache, PHP and the other tools |
-| Xcode Command Line Tools | required by Homebrew (`xcode-select --install`); also provides `python3`, used by `import-mamp` |
+| Xcode Command Line Tools | required by Homebrew (`xcode-select --install`); also provides `python3`, used by `import-mamp` and by the MCP server |
 | Free ports 80 and 443 | stop MAMP's Apache, the built-in Apache (`sudo apachectl stop`) or any other web server |
 
 On Intel Macs Homebrew lives in `/usr/local`: set `export BREW_PREFIX=/usr/local` in `~/.zshrc`.
@@ -117,6 +117,7 @@ eval "$(devhost shell-init)"
 - **php.ini:** for each version devhost writes `conf.d/99-devhost.ini` with memory, timeouts, Mailpit and error level. On PHP 7.3 and older it turns off the OPcache optimizer, which can send some sites into an infinite loop on Apple Silicon.
 - **/etc/hosts:** devhost only manages the block between `# >>> devhost >>>` and `# <<< devhost <<<`.
 - **Autostart:** `devhost autostart on` installs a LaunchDaemon that runs a copy of the script in `/Library/Application Support/devhost`. After every script update, run `devhost autostart on` again to refresh that copy (`devhost doctor` reports it).
+- **Administrator password without a terminal:** when devhost needs sudo and has no terminal (for example when an AI assistant runs it through the MCP server), macOS shows a password dialog.
 - **Import from MAMP PRO:** `devhost import-mamp --dry-run` shows the sites it would import from the MAMP PRO configuration.
 
 ## Files

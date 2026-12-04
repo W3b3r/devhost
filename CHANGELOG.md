@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased (0.3.0)
+
+### Both platforms
+- Messages and help in English, with an Italian translation. The language comes from `DEVHOST_LANG`, then from the configuration (`UI_LANG` / `UiLang`, default `auto`), then from the system language.
+- MCP server for AI assistants (`mcp/devhost_mcp.py`, `devhost mcp`, `devhost mcp setup`): sites, PHP versions, error levels, Xdebug, services, databases, logs and Mailpit emails.
+- `logs -n N`: number of lines to show.
+- `mail --url`: prints the Mailpit address.
+- Colors are off when `NO_COLOR` is set.
+- The `init` configuration template has a single MySQL 8.4 instance on port 3306.
+
+### macOS
+- Without a terminal (for example through the MCP server), administrator actions show a macOS password dialog instead of failing.
+
+### Windows
+- `.user.ini` files written by 0.2.0 are still recognized as devhost's.
+- `HOSTS_FILE` can point to another file, to test without touching the real hosts file.
+
 ## 0.2.0 — 2026-12-04
 
 First public release.

@@ -1,0 +1,423 @@
+# Italian translations for devhost: one line per message, "English ||| Italian".
+# This file is the source: tools/gen-i18n.py copies it into macos/devhost and windows/devhost.ps1.
+# Keep %s placeholders (bash format) in the same order; PowerShell gets {0}, {1}… automatically.
+
+Installing the mkcert local CA (macOS will ask for your password)… ||| Installo la CA locale di mkcert (macOS chiederà la password)…
+Updating %s (administrator password needed) ||| Aggiorno %s (serve la password di amministratore)
+Importing %s into %s (%s)… ||| Importo %s in %s (%s)…
+Dry run, nothing changed: %s to import, %s skipped. All will use PHP %s and database %s. ||| Prova senza modifiche: %s da importare, %s saltati. Tutti useranno PHP %s e il database %s.
+To import for real: devhost import-mamp --php %s ||| Per importare davvero: devhost import-mamp --php %s
+After saving, run: devhost rebuild ||| Dopo aver salvato lancia: devhost rebuild
+Installing Xdebug for PHP %s (shivammathur/extensions/xdebug@%s)… ||| Installo Xdebug per PHP %s (shivammathur/extensions/xdebug@%s)…
+php -m: xdebug loaded ||| php -m: xdebug caricato
+php -m: xdebug not loaded ||| php -m: xdebug non caricato
+%s sites to change. To apply: devhost php suggest --apply  (with --except a,b to skip some) ||| %s siti da cambiare. Per applicare: devhost php suggest --apply  (con --except a,b per escluderne alcuni)
+Nothing changed ||| Nessuna modifica
+After saving: devhost restart php@%s ||| Dopo aver salvato: devhost restart php@%s
+Mailpit restarts by itself at login (brew services) ||| Mailpit riparte da solo al login (brew services)
+MySQL instances keep their own startup services ||| Le istanze MySQL hanno già i loro servizi di avvio
+PHP-FPM %s already running (port %s) ||| PHP-FPM %s già attivo (porta %s)
+PHP-FPM %s started (port %s) ||| PHP-FPM %s avviato (porta %s)
+PHP-FPM %s stopped ||| PHP-FPM %s fermato
+Apache already running ||| Apache già attivo
+Apache started (ports %s/%s) ||| Apache avviato (porte %s/%s)
+Apache already stopped ||| Apache già fermo
+Apache stopped ||| Apache fermato
+Apache reloaded ||| Apache ricaricato
+Certificate created for %s ||| Certificato creato per %s
+Local CA installed: devhost certificates are trusted by Safari, Chrome and Firefox ||| CA locale installata: i certificati devhost sono fidati da Safari, Chrome e Firefox
+%s already up to date ||| %s già allineato
+%s updated ||| %s aggiornato
+%s already running (port %s) ||| %s già attivo (porta %s)
+%s started (port %s) ||| %s avviato (porta %s)
+%s already stopped ||| %s già fermo
+%s stopped ||| %s fermato
+Credentials saved for %s (%s, readable only by you) ||| Credenziali salvate per %s (%s, leggibile solo da te)
+Credentials for %s removed ||| Credenziali di %s rimosse
+Database %s created on %s ||| Database %s creato su %s
+Database %s deleted ||| Database %s eliminato
+Import completed ||| Import completato
+Exported to %s ||| Esportato in %s
+Existing configuration kept: %s ||| Configurazione esistente mantenuta: %s
+Created %s ||| Creato %s
+devhost ready in %s ||| devhost pronto in %s
+Site %s created (PHP %s) ||| Sito %s creato (PHP %s)
+Wrote %s ||| Scritto %s
+Site %s removed (project files and databases untouched) ||| Sito %s rimosso (file del progetto e database non toccati)
+Imported %s sites, %s skipped, %s errors ||| Importati %s siti, %s saltati, %s errori
+Tunnel closed: %s is no longer public ||| Tunnel chiuso: %s non è più pubblico
+ngrok domain saved: https://%s ||| Dominio ngrok salvato: https://%s
+Site %s enabled ||| Sito %s attivato
+Site %s disabled ||| Sito %s disattivato
+Xdebug on for PHP %s (port 9003, activated only by the trigger) ||| Xdebug acceso per PHP %s (porta 9003, si attiva solo con il trigger)
+Xdebug is not installed for PHP %s ||| Xdebug non è installato per PHP %s
+Xdebug off for PHP %s ||| Xdebug spento per PHP %s
+All recognized sites already use the suggested version ||| Tutti i siti riconosciuti usano già la versione consigliata
+Updated %s sites ||| Aggiornati %s siti
+PHP %s: level %s (%s) ||| PHP %s: livello %s (%s)
+%s: back to the level of PHP %s (%s) ||| %s: torna al livello di PHP %s (%s)
+%s: level %s (%s) ||| %s: livello %s (%s)
+%s now uses PHP %s ||| %s ora usa PHP %s
+Mailpit already running (http://localhost:%s) ||| Mailpit già attivo (http://localhost:%s)
+Mailpit started (http://localhost:%s) ||| Mailpit avviato (http://localhost:%s)
+Mailpit already stopped ||| Mailpit già fermo
+Mailpit stopped (PHP emails now fail, they are not sent) ||| Mailpit fermato (le email PHP ora falliscono, non escono)
+Autostart on: Apache and PHP start when the Mac boots ||| Avvio automatico attivo: Apache e PHP partono all'accensione del Mac
+Autostart already off ||| Avvio automatico già disattivato
+Autostart off (running services stay on until the next reboot) ||| Avvio automatico disattivato (i servizi attivi restano accesi fino al prossimo riavvio)
+Cleared %s log files (%s), freed %s ||| Svuotati %s file di log (%s), liberati %s
+Apache (brew): %s ||| Apache brew: %s
+mkcert found ||| mkcert presente
+mkcert local CA installed ||| CA locale mkcert installata
+Apache configuration valid ||| Configurazione Apache valida
+Mailpit running: emails stay on the Mac ||| Mailpit attivo: le email restano sul Mac
+No problems ||| Nessun problema
+Configurations regenerated ||| Configurazioni rigenerate
+%s: no service configured, start it by hand ||| %s: nessun servizio configurato, avvialo a mano
+%s: no service configured, stop it by hand ||| %s: nessun servizio configurato, fermalo a mano
+This WordPress is a multisite: subsite addresses are in the database and cannot be changed this way. ||| Questo WordPress è multisite: gli indirizzi dei sottositi sono nel database e non si cambiano così.
+mkcert CA not installed: devhost ssl setup ||| CA mkcert non installata: devhost ssl setup
+PHP %s does not start (missing libraries): brew reinstall shivammathur/php/php@%s ||| PHP %s non parte (librerie mancanti): brew reinstall shivammathur/php/php@%s
+php@%s points to PHP %s: brew install shivammathur/php/php@%s ||| php@%s punta a PHP %s: brew install shivammathur/php/php@%s
+%s is not in %s: devhost hosts sync ||| %s non è in %s: devhost hosts sync
+Mailpit stopped: devhost start mail ||| Mailpit fermo: devhost start mail
+Autostart copy is outdated: devhost autostart on ||| Copia per l'avvio automatico non aggiornata: devhost autostart on
+%s problems found ||| %s problemi trovati
+Invalid PHP version: %s (format X.Y) ||| Versione PHP non valida: %s (formato X.Y)
+PHP %s is not installed (brew install shivammathur/php/php@%s) ||| PHP %s non installato (brew install shivammathur/php/php@%s)
+PHP %s is installed but does not start (missing libraries). Try: brew reinstall shivammathur/php/php@%s ||| PHP %s installato ma non parte (librerie mancanti). Prova: brew reinstall shivammathur/php/php@%s
+php@%s is actually PHP %s: install the right version with brew install shivammathur/php/php@%s ||| php@%s in realtà è PHP %s: installa la versione giusta con brew install shivammathur/php/php@%s
+PHP-FPM %s did not start: see %s ||| PHP-FPM %s non partito: vedi %s
+Invalid Apache configuration: ||| Configurazione Apache non valida:
+Apache did not start: see %s ||| Apache non partito: vedi %s
+Invalid Apache configuration, reload cancelled: ||| Configurazione Apache non valida, reload annullato:
+%s is not answering on port %s ||| %s non risponde sulla porta %s
+Mailpit not installed: brew install mailpit ||| Mailpit non installato: brew install mailpit
+Mailpit is not answering on port %s ||| Mailpit non risponde sulla porta %s
+Apache (brew) missing: brew install httpd ||| Apache brew mancante: brew install httpd
+mkcert missing: brew install mkcert nss ||| mkcert mancante: brew install mkcert nss
+Apache configuration: %s ||| Configurazione Apache: %s
+PHP %s is used by at least one site but is not usable ||| PHP %s usato da almeno un sito ma non utilizzabile
+Port %s is used by another process (MAMP Apache?) ||| Porta %s occupata da un altro processo (Apache di MAMP?)
+Mailpit missing: brew install mailpit ||| Mailpit mancante: brew install mailpit
+Unknown command: %s ||| Comando sconosciuto: %s
+devhost is not initialized. Run: devhost init ||| devhost non è inizializzato. Lancia: devhost init
+Site not found: %s ||| Sito non trovato: %s
+Administrator rights are needed for ports %s/%s ||| Servono i permessi di amministratore per le porte %s/%s
+mkcert not found: brew install mkcert nss ||| mkcert non trovato: brew install mkcert nss
+mkcert failed for %s ||| mkcert ha fallito per %s
+Cannot write %s ||| Impossibile scrivere %s
+Unknown database instance: %s (configured: %s) ||| Istanza database sconosciuta: %s (configurate: %s)
+Login to %s failed with user %s: credentials not saved ||| Accesso a %s non riuscito con l'utente %s: credenziali non salvate
+Usage: devhost db create <name> [--on instance] ||| Uso: devhost db create <nome> [--on istanza]
+Usage: devhost db drop <name> [--on instance] ||| Uso: devhost db drop <nome> [--on istanza]
+Usage: devhost db import <name> <file.sql|file.sql.gz> [--on instance] ||| Uso: devhost db import <nome> <file.sql|file.sql.gz> [--on istanza]
+Usage: devhost db export <name> [file.sql.gz] [--on instance] ||| Uso: devhost db export <nome> [file.sql.gz] [--on istanza]
+Usage: devhost add <domain> --root <path> [--php X.Y] [--db instance] [--alias a,b] [--project dir] [--no-ssl] ||| Uso: devhost add <dominio> --root <path> [--php X.Y] [--db istanza] [--alias a,b] [--project dir] [--no-ssl]
+Invalid domain: %s ||| Dominio non valido: %s
+Site %s already exists (use devhost edit or devhost remove) ||| Il sito %s esiste già (usa devhost edit o devhost remove)
+Unknown option: %s ||| Opzione sconosciuta: %s
+Missing --root <public folder of the site> ||| Manca --root <cartella pubblica del sito>
+Folder not found: %s ||| Cartella non trovata: %s
+Invalid alias: %s (did you mean --php %s?) ||| Alias non valido: %s (forse volevi --php %s?)
+Usage: devhost remove <domain> [--keep-cert] ||| Uso: devhost remove <dominio> [--keep-cert]
+Reading the MAMP PRO configuration needs python3 (xcode-select --install) ||| Per leggere la configurazione di MAMP PRO serve python3 (xcode-select --install)
+MAMP PRO configuration not found: %s ||| Configurazione MAMP PRO non trovata: %s
+Usage: devhost import-mamp [--dry-run] [--php X.Y] [--db instance] [--only a.local,b.local] ||| Uso: devhost import-mamp [--dry-run] [--php X.Y] [--db istanza] [--only a.local,b.local]
+Usage: devhost share url <ngrok address>, e.g. devhost share url https://name.ngrok-free.dev ||| Uso: devhost share url <indirizzo ngrok>, es. devhost share url https://nome.ngrok-free.dev
+ngrok domain not set: devhost share url <address> ||| Dominio ngrok non impostato: devhost share url <indirizzo>
+ngrok not found: brew install ngrok ||| ngrok non trovato: brew install ngrok
+Apache is not running: devhost start ||| Apache non è attivo: devhost start
+You are already sharing %s: close it first with devhost share stop ||| Stai già condividendo %s: chiudi prima con devhost share stop
+Site %s is disabled ||| Il sito %s è disattivato
+Usage: devhost info <domain> ||| Uso: devhost info <dominio>
+Usage: devhost edit <domain> ||| Uso: devhost edit <dominio>
+Usage: devhost %s <domain> ||| Uso: devhost %s <dominio>
+Usage: devhost php xdebug <X.Y> on|off ||| Uso: devhost php xdebug <X.Y> on|off
+Homebrew does not trust the tap yet. Allow it yourself with: brew trust shivammathur/extensions  and run again ||| Homebrew non si fida ancora del tap. Autorizzalo tu con: brew trust shivammathur/extensions  e poi rilancia
+Installation failed: see %s ||| Installazione non riuscita: vedi %s
+Xdebug file not found in %s ||| File di Xdebug non trovato in %s
+Usage: devhost php suggest [--apply] [--yes] [--only a,b] [--except a,b] ||| Uso: devhost php suggest [--apply] [--yes] [--only a,b] [--except a,b]
+Usage: devhost php level [<X.Y>|<domain>] [all|dev|warn|error|none|default] ||| Uso: devhost php level [<X.Y>|<dominio>] [all|dev|warn|error|none|default]
+Invalid level: %s (use: %s) ||| Livello non valido: %s (usa: %s)
+Neither a PHP version nor a site: %s ||| Non è né una versione PHP né un sito: %s
+Usage: devhost php ini <X.Y> ||| Uso: devhost php ini <X.Y>
+Not found: %s ||| Non trovato: %s
+Usage: devhost php <domain> <X.Y> ||| Uso: devhost php <dominio> <X.Y>
+Email catching is off (MAIL_CATCH=no in %s) ||| Cattura email disattivata (MAIL_CATCH=no in %s)
+devhost boot must be run by launchd as root ||| devhost boot va eseguito da launchd come root
+DEVHOST_USER missing ||| DEVHOST_USER mancante
+Run devhost autostart on without sudo: it asks for the password itself ||| Lancia devhost autostart on senza sudo: la password la chiede lui
+Administrator rights are needed ||| Servono i permessi di amministratore
+launchctl did not load %s ||| launchctl non ha caricato %s
+Usage: devhost autostart [on|off|status] ||| Uso: devhost autostart [on|off|status]
+No logs found for: %s ||| Nessun log trovato per: %s
+Cannot clear the Apache logs ||| Impossibile svuotare i log di Apache
+Usage: devhost logs [site|apache|php@X.Y] [-n lines] [-f] ||| Uso: devhost logs [sito|apache|php@X.Y] [-n righe] [-f]
+No log: %s ||| Nessun log: %s
+MCP server not found: %s (it is in the mcp folder of the repository) ||| Server MCP non trovato: %s (è nella cartella mcp del repository)
+The MCP server needs python3 (xcode-select --install) ||| Il server MCP richiede python3 (xcode-select --install)
+Usage: devhost mcp [setup] ||| Uso: devhost mcp [setup]
+Usage: devhost hosts sync ||| Uso: devhost hosts sync
+[y/N] ||| [s/N]
+devhost needs your administrator password to change system settings (Apache on ports 80/443, /etc/hosts). ||| devhost ha bisogno della password di amministratore per modificare le impostazioni di sistema (Apache sulle porte 80/443, /etc/hosts).
+everything: errors, warnings, notices, deprecations ||| tutto: errori, warning, notice, deprecated
+errors, warnings and notices (no deprecations) ||| errori, warning e notice (senza deprecated)
+errors and warnings ||| errori e warning
+fatal errors only ||| solo errori fatali
+nothing ||| niente
+enabled ||| attivo
+disabled ||| disattivato
+Site ||| Sito
+Status ||| Stato
+Usage: devhost ssl setup | devhost ssl <domain> | devhost ssl renew-all ||| Uso: devhost ssl setup | devhost ssl <dominio> | devhost ssl renew-all
+MySQL user for %s [root]: ||| Utente MySQL per %s [root]:
+Password (not shown): ||| Password (non viene mostrata):
+Usage: devhost db <command> [--on instance]   (instances: %s; default %s) ||| Uso: devhost db <comando> [--on istanza]   (istanze: %s; default %s)
+list the databases ||| elenca i database
+create a utf8mb4 database ||| crea un database utf8mb4
+delete a database (asks for confirmation) ||| elimina un database (chiede conferma)
+import a dump ||| importa un dump
+export (default name-date.sql.gz) ||| esporta (default nome-data.sql.gz)
+open the mysql client ||| apre il client mysql
+save user and password (verified) for the instance ||| salva utente e password (verificati) per l'istanza
+remove the saved credentials ||| rimuove le credenziali salvate
+Next steps: ||| Prossimi passi:
+once: makes the certificates trusted ||| una volta: rende fidati i certificati
+in ~/.zshrc: per-folder PHP in the terminal ||| nel ~/.zshrc: PHP per cartella nel terminale
+skipped ||| saltato
+import ||| importa
+imported ||| importato
+error ||| errore
+SITE ||| SITO
+RESULT ||| ESITO
+DETAILS ||| DETTAGLIO
+MAMP default host ||| host predefinito di MAMP
+invalid name ||| nome non valido
+already in devhost ||| già presente in devhost
+missing folder: %s ||| cartella mancante: %s
+(not a .local domain: locally it replaces the real one) ||| (dominio non .local: in locale sostituisce quello reale)
+The base URL is stored in the database: it must be changed for as long as the tunnel is open. ||| Il base URL è salvato nel database: va cambiato per tutta la durata del tunnel.
+Before: ||| Prima:
+After (restore): ||| Dopo (ripristino):
+Add to wp-config.php, before "That's all, stop editing". It only applies to the tunnel, ||| Aggiungi a wp-config.php, prima di "That's all, stop editing". Vale solo per il tunnel,
+so you can leave it there: ||| quindi puoi anche lasciarlo lì:
+In config.php, right after the line $CFG->wwwroot = ...: ||| In config.php, subito dopo la riga $CFG->wwwroot = ...:
+the site ||| il sito
+ngrok domain: ||| dominio ngrok:
+not set (devhost share url <address>) ||| non impostato (devhost share url <indirizzo>)
+shared now: ||| condiviso ora:
+no site ||| nessun sito
+Usage: devhost share <domain> | share url <address> | share stop ||| Uso: devhost share <dominio> | share url <indirizzo> | share stop
+Tunnel for %s ||| Tunnel per %s
+public address: ||| indirizzo pubblico:
+local site: ||| sito locale:
+These commands stay visible with: devhost share ||| Questi comandi restano visibili con: devhost share
+Ctrl-C closes the tunnel: devhost restores the Apache configuration by itself. ||| Ctrl-C per chiudere il tunnel: devhost ripristina da solo la configurazione di Apache.
+Press Enter to start ngrok ||| Premi Invio per avviare ngrok
+(Ctrl-C to cancel)… ||| (Ctrl-C per annullare)…
+Sites (%s) ||| Siti (%s)
+DOMAIN ||| DOMINIO
+STATE ||| STATO
+running ||| attivo
+stopped ||| fermo
+custom ||| personalizzato
+from the PHP version ||| della versione PHP
+FPM port %s, %s ||| FPM porta %s, %s
+port %s ||| porta %s
+expires %s ||| scadenza %s
+on ||| acceso
+off ||| spento
+not installed ||| non installato
+Usage: devhost php xdebug <X.Y> on|off. Debugger port: 9003 ||| Uso: devhost php xdebug <X.Y> on|off. Porta del debugger: 9003
+APPLICATION ||| APPLICAZIONE
+CURRENT ||| ATTUALE
+SUGGESTED ||| CONSIGLIATA
+NOTES ||| NOTE
+not recognized ||| non riconosciuta
+left as is ||| lasciato com'è
+PHP %s does not work: install it with brew ||| PHP %s non funziona: installalo con brew
+PHP %s not available ||| PHP %s non disponibile
+Levels: all, dev, warn, error, none. Usage: devhost php level <X.Y|domain> <level|default> ||| Livelli: all, dev, warn, error, none. Uso: devhost php level <X.Y|dominio> <livello|default>
+VERS ||| VERS
+ACTUAL ||| REALE
+PORT ||| PORTA
+SITES ||| SITI
+broken ||| rotta
+php in the terminal: ||| php nel terminale:
+none ||| nessuno
+version: ||| versione:
+none (the default php is used) ||| nessuno (si usa il php di default)
+Usage: devhost php list | which | ini <X.Y> | <domain> <X.Y> ||| Uso: devhost php list | which | ini <X.Y> | <dominio> <X.Y>
+on (%s) ||| attivo (%s)
+the copy used at boot is outdated: devhost autostart on ||| la copia usata all'avvio è vecchia: devhost autostart on
+ports %s/%s ||| porte %s/%s
+stopped (used by at least one site) ||| fermo (usato da almeno un sito)
+stopped: PHP emails fail (devhost start mail) ||| fermo: le email PHP falliscono (devhost start mail)
+SIZE ||| DIMENSIONE
+FILE ||| FILE
+total ||| totale
+SERVICE ||| SERVIZIO
+PROCESSES ||| PROCESSI
+Claude Code: ||| Claude Code:
+Claude Desktop, Cursor, Windsurf and other clients (JSON configuration): ||| Claude Desktop, Cursor, Windsurf e altri client (configurazione JSON):
+(current values not read: check with bin/magento config:show web) ||| (valori attuali non letti: controlla con bin/magento config:show web)
+Application not recognized: if it uses an absolute address, set it to %s ||| Applicazione non riconosciuta: se usa un indirizzo assoluto, impostalo su %s
+none: every site uses the level of its PHP version ||| nessuno: tutti usano il livello della loro versione
+○ off: devhost autostart on ||| ○ disattivato: devhost autostart on
+last boot: %s ||| ultimo avvio: %s
+Server: %s ||| Server: %s
+Without a terminal, administrator actions show a macOS password dialog. ||| Senza terminale, le azioni da amministratore mostrano una finestra di macOS per la password.
+services: apache, php, php@X.Y, mail, db, %s ||| servizi: apache, php, php@X.Y, mail, db, %s
+options: --php X.Y  --db instance  --alias a,b  --project dir  --no-ssl ||| opzioni: --php X.Y  --db istanza  --alias a,b  --project dir  --no-ssl
+options: --yes  --only a,b  --except a,b ||| opzioni: --yes  --only a,b  --except a,b
+in ~/.zshrc: eval "$(devhost shell-init)" ||| nel ~/.zshrc: eval "$(devhost shell-init)"
+levels: all, dev, warn, error, none; default = back to the version level ||| livelli: all, dev, warn, error, none; default = torna al livello della versione
+PHP emails stay on the Mac: http://localhost:%s ||| le email di PHP restano sul Mac: http://localhost:%s
+all accept --on <instance> (default: %s) ||| tutti accettano --on <istanza> (default: %s)
+Configuration: %s ||| Configurazione: %s
+Language: %s (DEVHOST_LANG=en|it, or UI_LANG in the configuration) ||| Lingua: %s (DEVHOST_LANG=en|it, oppure UI_LANG nella configurazione)
+PERMANENTLY delete database %s on %s? ||| Eliminare DEFINITIVAMENTE il database %s su %s?
+Change the PHP version of %s sites? ||| Cambiare la versione PHP di %s siti?
+aliases: ||| alias:
+root: ||| root:
+project: ||| progetto:
+php: ||| php:
+errors: ||| errori:
+database: ||| database:
+ssl: ||| ssl:
+state: ||| stato:
+config: ||| config:
+vhost: ||| vhost:
+log: ||| log:
+Magento: base URL ||| Magento: base URL
+WordPress: base URL ||| WordPress: base URL
+Moodle: wwwroot ||| Moodle: wwwroot
+Sharing with ngrok ||| Condivisione con ngrok
+Xdebug by PHP version ||| Xdebug per versione PHP
+Suggested PHP versions ||| Versioni PHP consigliate
+Error level per PHP version ||| Livello errori per versione PHP
+Sites with a custom level ||| Siti con livello personalizzato
+PHP versions ||| Versioni PHP
+Autostart ||| Avvio automatico
+Web ||| Web
+Database ||| Database
+Email ||| Email
+Logs ||| Log
+Memory ||| Memoria
+Environment check ||| Controllo ambiente
+MCP server for AI assistants ||| Server MCP per gli assistenti AI
+Services ||| Servizi
+Sites ||| Siti
+PHP ||| PHP
+PHP: debugging and errors ||| PHP: debug ed errori
+SSL / DNS ||| SSL / DNS
+Sharing (ngrok) ||| Condivisione (ngrok)
+AI assistants (MCP) ||| Assistenti AI (MCP)
+Maintenance ||| Manutenzione
+Examples ||| Esempi
+start (default: mail, PHP in use, apache) ||| avvia (default: mail, PHP usati, apache)
+stop (default: apache and PHP) ||| ferma (default: apache e PHP)
+restart ||| riavvia
+status of the services ||| stato dei servizi
+RAM used by each service ||| RAM usata da ogni servizio
+start at boot (no argument: status) ||| avvio automatico all'accensione (senza argomenti: stato)
+list of the sites ||| elenco dei siti
+site details ||| dettagli del sito
+create a site with an SSL certificate ||| crea un sito con certificato SSL
+remove the site (files and databases stay) ||| rimuove il sito (file e database restano)
+open the site configuration ||| apre la configurazione del sito
+open the site in the browser ||| apre il sito nel browser
+enable or disable the site ||| attiva o disattiva il sito
+change the site's PHP version ||| cambia versione PHP del sito
+suggested version for each site (Magento, WP, Moodle) ||| versione consigliata per ogni sito (Magento, WP, Moodle)
+installed versions, ports, status ||| versioni installate, porte, stato
+which php the terminal uses and why ||| quale php usa il terminale e perché
+open php.ini ||| apre il php.ini
+per-folder PHP in the terminal (.php-version file) ||| PHP per cartella nel terminale (file .php-version)
+Xdebug status for each version ||| stato di Xdebug per ogni versione
+turn Xdebug on or off (port 9003, with trigger) ||| accende o spegne Xdebug (porta 9003, con trigger)
+current error levels ||| livelli di errore attuali
+level of a PHP version ||| livello di una versione PHP
+level of a single site ||| livello di un solo sito
+open Mailpit with the emails sent by the sites ||| apre Mailpit con le email inviate dai siti
+install the local CA (once) ||| installa la CA locale (una volta)
+regenerate the site certificate ||| rigenera il certificato del sito
+regenerate all certificates ||| rigenera tutti i certificati
+align /etc/hosts with the sites ||| riallinea /etc/hosts ai siti
+import a dump (.sql or .sql.gz) ||| importa un dump (.sql o .sql.gz)
+export a dump ||| esporta un dump
+save the credentials (no more passwords) ||| salva le credenziali (niente più password)
+make the site public with ngrok ||| rende pubblico il sito con ngrok
+what is shared and base URL commands ||| cosa è condiviso e comandi per il base URL
+close the tunnel and restore Apache ||| chiude il tunnel e ripristina Apache
+save the ngrok static domain ||| salva il dominio statico di ngrok
+last lines of the log (-f to follow it) ||| ultime righe del log (-f per seguirlo)
+the biggest logs and the total ||| i log più grandi e il totale
+clear logs: all, apache, php, php@X.Y or a site ||| svuota i log: all, apache, php, php@X.Y o un sito
+start the MCP server (used by the AI client) ||| avvia il server MCP (lo usa il client AI)
+configuration for Claude, Cursor and other clients ||| configurazione per Claude, Cursor e altri client
+check the environment ||| controlla l'ambiente
+regenerate vhosts and configurations ||| rigenera vhost e configurazioni
+create the initial configuration ||| crea la configurazione iniziale
+import the sites from MAMP PRO ||| importa i siti da MAMP PRO
+devhost version ||| versione di devhost
+
+# ---- Windows only (windows/devhost.ps1)
+Apache not found: scoop install apache ||| Apache non trovato: scoop install apache
+ports %s, %s ||| porte %s, %s
+PORTS ||| PORTE
+%s/%s processes, ports %s ||| %s/%s processi, porte %s
+on (scheduled task %s, at sign-in) ||| attivo (operazione pianificata %s, all'accesso)
+PHP %s already running ||| PHP %s già attivo
+PHP %s started (%s processes, ports %s) ||| PHP %s avviato (%s processi, porte %s)
+PHP %s stopped ||| PHP %s fermato
+Local CA installed: devhost certificates are trusted by the browsers ||| CA locale installata: i certificati devhost sono fidati dai browser
+Created %s (check the MySQL paths in Db) ||| Creato %s (controlla i percorsi di MySQL in Db)
+PHP %s ready ||| PHP %s pronto
+Credentials saved for %s (%s) ||| Credenziali salvate per %s (%s)
+Tunnel closed ||| Tunnel chiuso
+Autostart on: Apache, PHP and Mailpit start when you sign in to Windows ||| Avvio automatico attivo: Apache, PHP e Mailpit partono quando accedi a Windows
+Autostart off ||| Avvio automatico disattivato
+Scoop found ||| Scoop presente
+Apache (Scoop): %s ||| Apache (Scoop): %s
+PHP installed: %s ||| PHP installati: %s
+Mailpit running: emails stay on the PC ||| Mailpit attivo: le email restano sul PC
+Installing the mkcert local CA (Windows asks to confirm the certificate)… ||| Installo la CA locale di mkcert (Windows chiede conferma per il certificato)…
+Updating the hosts file: Windows asks for administrator permission ||| Aggiorno il file hosts: Windows chiede l'autorizzazione di amministratore
+Installing PHP %s (scoop install versions/php%s)… ||| Installo PHP %s (scoop install versions/php%s)…
+Decompressing the dump… ||| Decomprimo il dump…
+%s already exists and is not devhost's: add error_reporting = %s by hand ||| %s esiste già e non è di devhost: aggiungi a mano error_reporting = %s
+%s files are in use by Apache: stop it (devhost stop apache), clear them and start it again ||| %s file in uso da Apache: fermalo (devhost stop apache), svuota e riavvia
+No PHP installed: devhost php install 8.3 ||| Nessun PHP installato: devhost php install 8.3
+%s: mysql.exe not found in %s (fix config.json) ||| %s: mysql.exe non trovato in %s (correggi config.json)
+PHP %s is not installed: devhost php install %s ||| PHP %s non installato: devhost php install %s
+PHP %s in %s does not start or is another version (%s) ||| PHP %s in %s non parte o è un'altra versione (%s)
+PHP %s: %s of %s processes running. Check %s ||| PHP %s: attivi %s processi su %s. Controlla %s
+Port %s is used by %s (PID %s). If it is System, it is IIS or an http.sys service ||| Porta %s occupata da %s (PID %s). Se è System, è IIS o un servizio http.sys
+Mailpit not installed: scoop install mailpit ||| Mailpit non installato: scoop install mailpit
+Scoop missing (see the README) ||| Scoop mancante (vedi il README)
+Apache missing: scoop install apache ||| Apache mancante: scoop install apache
+Apache module missing: mod_%s.so ||| Modulo Apache mancante: mod_%s.so
+mkcert missing: scoop install mkcert ||| mkcert mancante: scoop install mkcert
+PHP %s is used by at least one site but is not usable: devhost php install %s ||| PHP %s è usato da almeno un sito ma non è utilizzabile: devhost php install %s
+Port %s is used by another process (PID %s) ||| Porta %s occupata da un altro processo (PID %s)
+Mailpit missing: scoop install mailpit ||| Mailpit mancante: scoop install mailpit
+mkcert not found: scoop install mkcert ||| mkcert non trovato: scoop install mkcert
+Usage: devhost php install <X.Y> ||| Uso: devhost php install <X.Y>
+Scoop not found: see the README (installing Scoop) ||| Scoop non trovato: vedi il README (installazione di Scoop)
+mysql.exe not found in %s: fix Db.%s.Bin in %s ||| mysql.exe non trovato in %s: correggi Db.%s.Bin in %s
+Import failed (exit code %s) ||| Import fallito (codice %s)
+Export failed ||| Export fallito
+ngrok not found: scoop install ngrok ||| ngrok non trovato: scoop install ngrok
+The MCP server needs Python 3: scoop install python ||| Il server MCP richiede Python 3: scoop install python
+php-cgi reads .user.ini again within 5 minutes (user_ini.cache_ttl); to apply now: devhost restart php ||| php-cgi rilegge .user.ini entro 5 minuti (user_ini.cache_ttl); per applicarlo subito: devhost restart php
+Download it from https://xdebug.org/download (PHP %s, %s, x64) and save it as: ||| Scaricalo da https://xdebug.org/download (PHP %s, %s, x64) e salvalo come:
+Then run again: devhost php xdebug %s on ||| Poi rilancia: devhost php xdebug %s on
+The client starts Python directly: on Windows this is more reliable than going through PowerShell. ||| Il client avvia Python direttamente: su Windows è più affidabile che passare da PowerShell.
+in the PowerShell profile: devhost shell-init | Out-String | Invoke-Expression ||| nel profilo PowerShell: devhost shell-init | Out-String | Invoke-Expression
+PHP emails stay on the PC: http://localhost:%s ||| Le email di PHP restano sul PC: http://localhost:%s
+Language: %s (DEVHOST_LANG=en|it, or UiLang in config.json) ||| Lingua: %s (DEVHOST_LANG=en|it, oppure UiLang in config.json)
+start at sign-in (no argument: status) ||| avvio automatico all'accesso (senza argomenti: stato)
+install a PHP version with Scoop ||| installa una versione PHP con Scoop
+align the Windows hosts file with the sites ||| riallinea il file hosts di Windows ai siti

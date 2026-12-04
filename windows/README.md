@@ -37,6 +37,7 @@ The commands are the same as in the macOS version.
 | `mailpit` | catching PHP emails (`mail`) |
 | `ngrok` + a free [ngrok account](https://dashboard.ngrok.com) with a static domain | `share` |
 | `php_xdebug.dll` from [xdebug.org](https://xdebug.org/download) | `php xdebug` |
+| Python 3.9+ (`scoop install python`) | the MCP server for AI assistants (`devhost mcp setup`) |
 
 ## Why Scoop and not Chocolatey
 

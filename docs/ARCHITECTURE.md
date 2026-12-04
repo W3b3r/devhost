@@ -138,19 +138,47 @@ One shared site at a time, on the static domain `NGROK_DOMAIN`.
 - **macOS:** LaunchDaemon `/Library/LaunchDaemons/dev.devhost.boot.plist`, which runs `devhost boot` from a root-owned **copy** of the script in `/Library/Application Support/devhost/devhost`. It runs as root because it must start Apache on ports 80/443 without asking for a password; it is a copy because launchd must not run as root a file the user can edit. `boot` starts PHP as the real user (`sudo -u`) and Apache as root. After every script change, the copy must be refreshed with `devhost autostart on`.
 - **Windows:** Scheduled Task `devhost` at logon, which runs `devhost.ps1 start`.
 
+### Messages and languages
+
+Every message is an English format string: `%s` in bash, `{0}`, `{1}`… in PowerShell. Values are always passed as arguments (`ok 'Site %s created (PHP %s)' "$DOMAIN" "$PHP"`), so the text is a fixed key that can be translated.
+
+- **bash:** `tr_` looks the text up in `_it` (a `case` with one branch per message) and leaves it in `$_T`; `msg`, `ok`, `info`, `warn`, `err`, `die`, `section`, `hnote`, `hcmd`, `confirm` and `info_row` translate before printing. `tr_ph` translates the `<…>` placeholders in the help.
+- **PowerShell:** `Format-Msg` looks the text up in `$I18nIt` (an ordinal dictionary) and applies `-f`; `T`, `Write-Ok`, `Write-Info`, `Write-Warn2`, `Write-Err`, `Stop-Devhost`, `Write-Section`, `Write-Dim`, `Write-Note`, `Info-Row`, `Confirm-Ask` and `H` use it. `Tr-Ph` translates the help placeholders.
+- **Language:** `DEVHOST_LANG`, then `UI_LANG` / `UiLang` in the configuration (`auto` by default), then the system language (`LC_ALL`, `LC_MESSAGES`, `LANG` on macOS; `Get-UICulture` on Windows). Anything other than Italian gives English.
+- **Catalog:** `i18n/it.txt` is the only source. `tools/gen-i18n.py` writes it between the `i18n catalog` markers of both scripts (`%s` becomes `{0}`, `{1}`… for PowerShell) and, with `--check`, lists the messages used in the scripts that have no translation. It finds them by looking at the string literals passed to the output functions, so a message must be a literal, not a variable.
+
+### MCP server
+
+`mcp/devhost_mcp.py` is an MCP server over stdio (JSON-RPC 2.0, one message per line) written with the Python standard library only.
+
+```
+ AI client ──stdio──► devhost_mcp.py ──► devhost <command>   (DEVHOST_LANG=en, NO_COLOR=1, stdin closed)
+                                    └──► Mailpit REST API      (address from devhost mail --url)
+```
+
+- Each tool validates its arguments (domains, versions, names, absolute paths) and runs one devhost command; the output becomes the tool result, and a non-zero exit code sets `isError`.
+- Destructive tools (`remove_site`, `db_drop`, `mail_clear`) refuse to run without `confirm=true`. Tools carry `readOnlyHint` / `destructiveHint` annotations.
+- `devhost mcp` starts the server with `DEVHOST_BIN` pointing to the running script. On Windows the client is configured to start Python directly (`devhost mcp setup` prints the configuration), and the server runs `powershell.exe -File devhost.ps1`.
+- Not exposed: `share`, `autostart`, `db shell`, `db login`, `edit`, `php install`.
+
+### Administrator actions without a terminal (macOS)
+
+`sudo` in the script is a function. With a terminal, or when sudo needs no password, it calls the real sudo. Without a terminal (for example when the MCP server runs devhost) it writes `run/askpass`, a small script that asks for the password with an `osascript` dialog, and runs `sudo -A` with `SUDO_ASKPASS` pointing to it.
+
 ## Script layout
 
 Both scripts follow the same order:
 
 1. Constants and paths
-2. Output (colors, `section`, `hcmd`)
+2. Language and output (colors, translation, `section`, `hcmd`)
 3. Config and sites
 4. PHP
 5. Apache and vhosts
 6. SSL, hosts, MySQL
 7. `cmd_*` / `Cmd-*` commands
 8. Help
-9. Dispatcher
+9. Italian catalog (generated)
+10. Dispatcher
 
 Mapping of the main functions:
 
@@ -170,5 +198,7 @@ Mapping of the main functions:
 | `hosts_sync` | `Sync-Hosts` |
 | `ssl_make` | `New-SiteCert` |
 | `mail_start`, `mail_stop` | `Start-Mail`, `Stop-Mail` |
+| `detect_lang`, `tr_`, `msg` | `Get-UiLang`, `Format-Msg`, `T` |
+| `cmd_mcp` | `Cmd-Mcp` |
 | `cmd_help` + `hcmd` | `Cmd-Help` + `H` |
 | `main` (case) | `switch ($cmd)` at the end |
