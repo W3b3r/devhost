@@ -40,6 +40,9 @@ $VhostsDir   = Join-Path $GenDir 'vhosts'
 $HttpdConf   = Join-Path $GenDir 'httpd.conf'
 $PhpConfDir  = Join-Path $DevhostHome 'php'        # php\<X.Y>\php.ini and php\<X.Y>\conf.d\
 $CertsDir    = Join-Path $DevhostHome 'certs'
+$SslDir      = Join-Path $DevhostHome 'ssl'
+$CaBundle    = Join-Path $SslDir 'cacert.pem'     # CA list for PHP (curl.cainfo, openssl.cafile)
+$CaUrl       = 'https://curl.se/ca/cacert.pem'
 $LogsDir     = Join-Path $DevhostHome 'logs'
 $RunDir      = Join-Path $DevhostHome 'run'
 $WwwDir      = Join-Path $DevhostHome 'www'
@@ -222,6 +225,58 @@ function Level-Desc($l) {
 }
 function Php-VersionLevel($v) { if ($Cfg.PhpLevels.Contains($v)) { return $Cfg.PhpLevels[$v] } else { return 'dev' } }
 
+# CA list for PHP: PHP for Windows has none, so curl fails on every https URL (error 60).
+# devhost builds ssl\cacert.pem from the public CAs (Mozilla list: Scoop's cacert package,
+# otherwise downloaded from curl.se every 30 days, otherwise the Windows trusted roots)
+# plus the mkcert local CA, so PHP can also call the local https sites.
+$script:CaBundleDone = $false
+function Pem-Count($text) { return ([regex]::Matches([string]$text, '-----BEGIN CERTIFICATE-----')).Count }
+function Get-PublicCa([switch]$Refresh) {
+  $scoopCa = Join-Path $ScoopRoot 'apps\cacert\current\cacert.pem'
+  if (Test-Path $scoopCa) { return @($scoopCa, [IO.File]::ReadAllText($scoopCa)) }
+  $f = Join-Path $SslDir 'mozilla-cacert.pem'
+  $stale = (Test-Path $f) -and ((Get-Item $f).LastWriteTime -lt (Get-Date).AddDays(-30))
+  if ($Refresh -or $stale -or -not (Test-Path $f)) {
+    $tmp = "$f.tmp"
+    try {
+      $ProgressPreference = 'SilentlyContinue'
+      [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+      Invoke-WebRequest -Uri $CaUrl -OutFile $tmp -UseBasicParsing -TimeoutSec 20 -ErrorAction Stop
+      if ((Pem-Count ([IO.File]::ReadAllText($tmp))) -lt 50) { throw 'not a CA list' }
+      Move-Item -Force $tmp $f
+    } catch {
+      Remove-Item $tmp -ErrorAction SilentlyContinue
+      if (-not (Test-Path $f)) { Write-Warn2 'Could not download {0}: PHP uses the Windows trusted roots' $CaUrl }
+    }
+  }
+  if (Test-Path $f) { return @($CaUrl, [IO.File]::ReadAllText($f)) }
+  $sb = New-Object Text.StringBuilder
+  foreach ($store in @('Cert:\LocalMachine\Root', 'Cert:\CurrentUser\Root')) {
+    foreach ($c in @(Get-ChildItem $store -ErrorAction SilentlyContinue)) {
+      if ($c.NotAfter -lt (Get-Date)) { continue }
+      [void]$sb.Append("# $($c.Subject)`n-----BEGIN CERTIFICATE-----`n")
+      [void]$sb.Append(([Convert]::ToBase64String($c.RawData, 'InsertLineBreaks') -replace "`r", ''))
+      [void]$sb.Append("`n-----END CERTIFICATE-----`n")
+    }
+  }
+  return @('Windows trusted roots', $sb.ToString())
+}
+function Get-CaBundle([switch]$Refresh) {
+  if ($script:CaBundleDone -and -not $Refresh) { return $CaBundle }
+  New-Item -ItemType Directory -Force -Path $SslDir | Out-Null
+  $pub = Get-PublicCa -Refresh:$Refresh
+  $text = "# devhost: regenerated at every start (devhost ssl ca). Public CAs: $($pub[0])`n" + ($pub[1] -replace "`r", '')
+  $mk = Get-Command mkcert -ErrorAction SilentlyContinue
+  if ($mk) {
+    $root = Join-Path ([string](& $mk.Source -CAROOT 2>$null)).Trim() 'rootCA.pem'
+    if (Test-Path $root) { $text += "`n# mkcert local CA: $root`n" + ([IO.File]::ReadAllText($root) -replace "`r", '') }
+  }
+  $old = if (Test-Path $CaBundle) { [IO.File]::ReadAllText($CaBundle) } else { '' }
+  if ($old -ne $text) { [IO.File]::WriteAllText($CaBundle, $text, (New-Object Text.UTF8Encoding($false))) }
+  $script:CaBundleDone = $true
+  return $CaBundle
+}
+
 # php.ini per version: devhost\php\X.Y\php.ini (base, editable) + conf.d\99-devhost.ini (regenerated)
 $PhpExtensions = @('bz2', 'curl', 'fileinfo', 'gd', 'gd2', 'gettext', 'intl', 'mbstring', 'exif', 'mysqli', 'openssl',
                    'pdo_mysql', 'soap', 'sockets', 'sodium', 'xsl', 'zip', 'ftp')
@@ -256,6 +311,12 @@ function Ensure-PhpIni($v) {
     $d += "; emails caught by Mailpit: http://localhost:$($Cfg.MailUiPort)"
     $d += 'SMTP = 127.0.0.1'; $d += "smtp_port = $($Cfg.MailSmtpPort)"; $d += 'sendmail_from = devhost@localhost'
   }
+  # CA list, unless php.ini already sets one
+  $ca = To-Fwd (Get-CaBundle)
+  $base = [IO.File]::ReadAllText($ini)
+  $d += '; CA list: public CAs + mkcert local CA (devhost ssl ca to update)'
+  if ($base -notmatch '(?m)^\s*curl\.cainfo\s*=\s*\S') { $d += "curl.cainfo = `"$ca`"" }
+  if ($base -notmatch '(?m)^\s*openssl\.cafile\s*=\s*\S') { $d += "openssl.cafile = `"$ca`"" }
   $d | Set-Content -Path (Join-Path $confd '99-devhost.ini') -Encoding ASCII
   return $ini
 }
@@ -534,6 +595,11 @@ function Cert-Expiry($domain) {
   if (-not (Test-Path $f)) { return '-' }
   try { return ([System.Security.Cryptography.X509Certificates.X509Certificate2]::new($f)).NotAfter.ToString('yyyy-MM-dd') } catch { return '?' }
 }
+function Update-PhpCa([switch]$Refresh) {
+  $f = Get-CaBundle -Refresh:$Refresh
+  Write-Ok 'CA list for PHP: {0} ({1} certificates)' $f (Pem-Count ([IO.File]::ReadAllText($f)))
+  foreach ($v in Php-RunningVersions) { Stop-Php $v -Quiet; Start-Php $v }
+}
 function Cmd-Ssl($a) {
   $sub = if ($a.Count -gt 0) { $a[0] } else { '' }
   switch ($sub) {
@@ -541,10 +607,11 @@ function Cmd-Ssl($a) {
       $mk = Get-Mkcert
       Write-Info 'Installing the mkcert local CA (Windows asks to confirm the certificate)…'
       & $mk -install
-      if ($LASTEXITCODE -eq 0) { Write-Ok 'Local CA installed: devhost certificates are trusted by the browsers' }
+      if ($LASTEXITCODE -eq 0) { Write-Ok 'Local CA installed: devhost certificates are trusted by the browsers'; Update-PhpCa }
     }
+    'ca' { Update-PhpCa -Refresh }
     'renew-all' { foreach ($d in Get-AllSites) { if ((Get-Site $d).Ssl) { New-SiteCert $d } }; Restart-ApacheIfRunning }
-    '' { Write-Host (T 'Usage: devhost ssl setup | devhost ssl <domain> | devhost ssl renew-all') }
+    '' { Write-Host (T 'Usage: devhost ssl setup | devhost ssl <domain> | devhost ssl renew-all | devhost ssl ca') }
     default { New-SiteCert $sub; Restart-ApacheIfRunning }
   }
 }
@@ -1538,6 +1605,7 @@ function Cmd-Doctor {
     if ((Test-Path $HttpdExe) -and -not (Test-Path (Join-Path $ApacheDir "modules\mod_$m.so"))) { Write-Err 'Apache module missing: mod_{0}.so' $m; $n++ }
   }
   if (Get-Command mkcert -ErrorAction SilentlyContinue) { Write-Ok 'mkcert found' } else { Write-Err 'mkcert missing: scoop install mkcert'; $n++ }
+  if (Test-Path $CaBundle) { Write-Ok 'CA list for PHP: {0} ({1} certificates)' $CaBundle (Pem-Count ([IO.File]::ReadAllText($CaBundle))) } else { Write-Warn2 'CA list for PHP missing (curl fails on https): devhost ssl ca'; $n++ }
   $e = Test-ApacheConf; if (-not $e) { Write-Ok 'Apache configuration valid' } else { Write-Err 'Apache configuration: {0}' $e; $n++ }
   $vs = @(Php-InstalledVersions)
   if ($vs.Count) { Write-Ok 'PHP installed: {0}' ($vs -join ', ') } else { Write-Warn2 'No PHP installed: devhost php install 8.3'; $n++ }
@@ -1669,6 +1737,7 @@ function Cmd-Help {
   Help-Row 'ssl setup' 'install the local CA (once)'
   Help-Row 'ssl <domain>' 'regenerate the site certificate'
   Help-Row 'ssl renew-all' 'regenerate all certificates'
+  Help-Row 'ssl ca' 'update the CA list PHP uses (public CAs + local CA)'
   Help-Row 'hosts sync' 'align the Windows hosts file with the sites'
   Write-Host ''
   Write-Section Cyan 'Database'
@@ -1887,7 +1956,7 @@ $I18nIt['enabled'] = 'attivo'
 $I18nIt['disabled'] = 'disattivato'
 $I18nIt['Site'] = 'Sito'
 $I18nIt['Status'] = 'Stato'
-$I18nIt['Usage: devhost ssl setup | devhost ssl <domain> | devhost ssl renew-all'] = 'Uso: devhost ssl setup | devhost ssl <dominio> | devhost ssl renew-all'
+$I18nIt['Usage: devhost ssl setup | devhost ssl <domain> | devhost ssl renew-all | devhost ssl ca'] = 'Uso: devhost ssl setup | devhost ssl <dominio> | devhost ssl renew-all | devhost ssl ca'
 $I18nIt['MySQL user for {0} [root]:'] = 'Utente MySQL per {0} [root]:'
 $I18nIt['Password (not shown):'] = 'Password (non viene mostrata):'
 $I18nIt['Usage: devhost db <command> [--on instance]   (instances: {0}; default {1})'] = 'Uso: devhost db <comando> [--on istanza]   (istanze: {0}; default {1})'
@@ -2152,6 +2221,11 @@ $I18nIt['Usage: devhost db use <domain> [domain...] --on <instance>'] = 'Uso: de
 $I18nIt['{0}: database {1} (port {2})'] = '{0}: database {1} (porta {2})'
 $I18nIt['devhost only records the instance: the connection (host 127.0.0.1, port {0}) is set in the project configuration (.env, wp-config.php…)'] = 'devhost registra solo l''istanza: la connessione (host 127.0.0.1, porta {0}) si imposta nella configurazione del progetto (.env, wp-config.php…)'
 $I18nIt['database instance of a site (several domains allowed)'] = 'istanza database di un sito (anche più domini)'
+$I18nIt['CA list for PHP: {0} ({1} certificates)'] = 'Elenco CA per PHP: {0} ({1} certificati)'
+$I18nIt['CA list for PHP missing (curl fails on https): devhost ssl ca'] = 'Elenco CA per PHP mancante (curl fallisce in https): devhost ssl ca'
+$I18nIt['Could not download {0}: PHP uses the Windows trusted roots'] = 'Impossibile scaricare {0}: PHP usa le CA attendibili di Windows'
+$I18nIt['No public CA list found (brew install ca-certificates)'] = 'Nessun elenco di CA pubbliche trovato (brew install ca-certificates)'
+$I18nIt['update the CA list PHP uses (public CAs + local CA)'] = 'aggiorna l''elenco CA usato da PHP (CA pubbliche + CA locale)'
 # <<< i18n catalog <<<
 
 # ------------------------------------------------------------------ main

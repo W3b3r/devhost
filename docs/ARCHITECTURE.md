@@ -80,7 +80,9 @@ Each vhost sends `.php` files to PHP with `SetHandler "proxy:..."`:
 | Base php.ini | Homebrew's | `~/.devhost/php/X.Y/php.ini`, created from `php.ini-development` with the extensions that exist |
 | Pid | php-fpm pid file | `run/php-X.Y.pids` |
 
-`99-devhost.ini` is **regenerated on every start** (`ensure_dev_ini` / `Ensure-PhpIni`): memory, timeouts, uploads, timezone, `error_reporting` for the version's level, error log, Mailpit and, on macOS with PHP < 7.4, `opcache.optimization_level = 0`.
+`99-devhost.ini` is **regenerated on every start** (`ensure_dev_ini` / `Ensure-PhpIni`): memory, timeouts, uploads, timezone, `error_reporting` for the version's level, error log, Mailpit, the CA list (`curl.cainfo` and `openssl.cafile` pointing to `~/.devhost/ssl/cacert.pem`, unless `php.ini` sets them) and, on macOS with PHP < 7.4, `opcache.optimization_level = 0`.
+
+`~/.devhost/ssl/cacert.pem` is rebuilt once per run (`ca_bundle_build` / `Get-CaBundle`): public CAs plus the mkcert `rootCA.pem`, so PHP trusts the local sites too. Public CAs: macOS uses Homebrew's `ca-certificates` (or `/etc/ssl/cert.pem`); Windows uses Scoop's `cacert` package, otherwise `ssl/mozilla-cacert.pem` downloaded from curl.se (every 30 days, `ssl ca` forces it), otherwise the Windows trusted roots. PHP for Windows has no CA list of its own: without this, curl fails with error 60.
 
 Error levels (`level_value` / `Level-Value`): `all`=32767, `dev`=6143, `warn`=5111, `error`=4437, `none`=0. The default is `dev`.
 

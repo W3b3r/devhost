@@ -44,6 +44,7 @@ For complex parts it uses the system python3, as in `import-mamp`.
 | Symptom | Cause | Fix |
 |---|---|---|
 | WordPress site on PHP 7.2 in an infinite loop, 1 GB log (`wp_replace_in_html_tags`) | OPcache optimizer bug on PHP < 7.4 on arm64 | `opcache.optimization_level = 0` for versions < 7.4 in `ensure_dev_ini` |
+| Windows: Turnstile/reCAPTCHA "verification failed", curl error 60 "unable to get local issuer certificate" | PHP for Windows has no CA list and `curl.cainfo` was empty (MAMP sets its own `cacert.pem`) | `~/.devhost/ssl/cacert.pem` (public CAs + mkcert CA) set as `curl.cainfo`/`openssl.cafile` in `99-devhost.ini`; `devhost ssl ca` |
 | 500 on a site with `php_value` in `.htaccess` | `php_value` only exists with mod_php, not with FPM | wrap the lines in `<IfModule mod_php7.c>` / `<IfModule mod_php.c>` |
 | Alias "7.2" on every site imported from MAMP | `IFS` with tabs: bash merges consecutive empty fields | `\|` separator in `mamp_hosts_tsv` |
 | `syntax error` while a devhost command was running | bash reads the script a bit at a time: editing it in place breaks running commands | atomic replacement: copy, edit, `bash -n`, `mv` |

@@ -52,7 +52,22 @@ git tag vX.Y.Z
 
 Pushing is up to the user.
 
-## 5. Install
+## 5. Packages (after the tag is on GitHub)
+
+The Homebrew formula and the Scoop manifest live in `packaging/` and are copied to the `W3b3r/homebrew-devhost` and `W3b3r/scoop-devhost` repositories (see `packaging/README.md`).
+
+1. Download the release archives and compute their hashes:
+
+   ```bash
+   curl -sSfL -o /tmp/d.tar.gz https://github.com/W3b3r/devhost/archive/refs/tags/vX.Y.Z.tar.gz && shasum -a 256 /tmp/d.tar.gz
+   curl -sSfL -o /tmp/d.zip https://github.com/W3b3r/devhost/archive/refs/tags/vX.Y.Z.zip && shasum -a 256 /tmp/d.zip
+   ```
+
+2. `packaging/homebrew/Formula/devhost.rb`: `url` and `sha256` (of the tar.gz).
+3. `packaging/scoop/devhost.json`: `version`, `url`, `hash` (of the zip), `extract_dir` (`devhost-X.Y.Z`).
+4. Commit, then give the user the two files to copy into the tap and the bucket. Pushing is up to the user.
+
+## 6. Install
 
 - **macOS:** `/opt/homebrew/bin/devhost` points to `macos/devhost` in the repository, so the new version is already live. If autostart is on, write in chat that the user must run `devhost autostart on`, which asks for sudo.
 - **Windows:** the user updates the folder with `git pull` (or copies the files) on the Windows machine.

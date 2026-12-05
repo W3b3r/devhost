@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Both platforms
+- PHP gets a CA list: devhost builds `~/.devhost/ssl/cacert.pem` (public CAs plus the mkcert local CA) and sets `curl.cainfo` and `openssl.cafile` in `99-devhost.ini`, unless `php.ini` already sets them. PHP can also call the local https sites. `ssl ca` rebuilds the list and restarts PHP; `ssl setup` does the same after installing the CA; `doctor` checks it.
+
+### macOS
+- The public CAs come from Homebrew's `ca-certificates` (or `/etc/ssl/cert.pem`).
+
+### Windows
+- Fixed: curl in PHP failed on every https URL (error 60, "unable to get local issuer certificate"), which broke Turnstile/reCAPTCHA checks, payment APIs and Guzzle. PHP for Windows has no CA list. The public CAs come from Scoop's `cacert` package, otherwise from https://curl.se/ca/cacert.pem (downloaded again every 30 days), otherwise from the Windows trusted roots.
+
 ## 0.3.5 — 2026-12-04
 
 ### Both platforms

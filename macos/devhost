@@ -22,6 +22,9 @@ VHOSTS_DIR="$GEN_DIR/vhosts"
 FPM_DIR="$GEN_DIR/php-fpm"
 HTTPD_CONF="$GEN_DIR/httpd.conf"
 CERTS_DIR="$DEVHOST_HOME/certs"
+SSL_DIR="$DEVHOST_HOME/ssl"
+CA_BUNDLE="$SSL_DIR/cacert.pem"   # CA list for PHP (curl.cainfo, openssl.cafile)
+CA_BUNDLE_DONE=no
 LOGS_DIR="$DEVHOST_HOME/logs"
 RUN_DIR="$DEVHOST_HOME/run"
 WWW_DIR="$DEVHOST_HOME/www"
@@ -264,6 +267,31 @@ level_desc() {
 }
 php_version_level() { local n="PHP_LEVEL_${1/./_}"; printf '%s' "${!n:-dev}"; }
 
+# CA list for PHP: the public CAs of Homebrew's ca-certificates (or macOS's /etc/ssl/cert.pem)
+# plus the mkcert local CA, so PHP can also call the local https sites.
+ca_bundle_build() {
+  local pub="" f root="" tmp
+  for f in "$BREW_PREFIX/etc/ca-certificates/cert.pem" /etc/ssl/cert.pem; do
+    if [ -f "$f" ]; then pub="$f"; break; fi
+  done
+  [ -n "$pub" ] || return 1
+  [ -x "$MKCERT_BIN" ] && root="$("$MKCERT_BIN" -CAROOT 2>/dev/null)/rootCA.pem"
+  mkdir -p "$SSL_DIR"; tmp="$CA_BUNDLE.tmp.$$"
+  {
+    printf '# devhost: regenerated at every start (devhost ssl ca). Public CAs: %s\n' "$pub"
+    cat "$pub"
+    if [ -n "$root" ] && [ -f "$root" ]; then printf '\n# mkcert local CA: %s\n' "$root"; cat "$root"; fi
+  } > "$tmp" && mv "$tmp" "$CA_BUNDLE"
+}
+ca_count() { local n; n="$(grep -c -- '-----BEGIN CERTIFICATE-----' "$CA_BUNDLE" 2>/dev/null)"; printf '%s' "${n:-0}"; }
+php_ca_update() { # [restart]
+  local v
+  ca_bundle_build || die 'No public CA list found (brew install ca-certificates)'
+  CA_BUNDLE_DONE=yes
+  ok 'CA list for PHP: %s (%s certificates)' "$CA_BUNDLE" "$(ca_count)"
+  for v in $(fpm_running_versions); do fpm_stop "$v"; fpm_start "$v"; done
+}
+
 # Development limits, valid for FPM and CLI. Regenerated on every start (also after a PHP reinstall).
 ensure_dev_ini() {
   local v="$1" d="$BREW_PREFIX/etc/php/$1/conf.d"
@@ -290,6 +318,16 @@ EOF
   # (e.g. WordPress's wp_replace_in_html_tags never ends). The cache itself stays on.
   if [ "${v%%.*}" -lt 7 ] || { [ "${v%%.*}" -eq 7 ] && [ "${v#*.}" -lt 4 ]; }; then
     printf '%s\n' "" "; OPcache bug on PHP < 7.4 (arm64): optimizer disabled" "opcache.optimization_level = 0" >> "$d/99-devhost.ini"
+  fi
+  # CA list, unless php.ini already sets one
+  if [ "$CA_BUNDLE_DONE" = no ] && ca_bundle_build; then CA_BUNDLE_DONE=yes; fi
+  if [ "$CA_BUNDLE_DONE" = yes ]; then
+    local ini="$BREW_PREFIX/etc/php/$v/php.ini"
+    printf '%s\n' "" "; CA list: public CAs + mkcert local CA (devhost ssl ca to update)" >> "$d/99-devhost.ini"
+    grep -qE '^[[:space:]]*curl\.cainfo[[:space:]]*=[[:space:]]*[^[:space:]]' "$ini" 2>/dev/null \
+      || printf 'curl.cainfo = "%s"\n' "$CA_BUNDLE" >> "$d/99-devhost.ini"
+    grep -qE '^[[:space:]]*openssl\.cafile[[:space:]]*=[[:space:]]*[^[:space:]]' "$ini" 2>/dev/null \
+      || printf 'openssl.cafile = "%s"\n' "$CA_BUNDLE" >> "$d/99-devhost.ini"
   fi
 }
 
@@ -550,11 +588,12 @@ cmd_ssl() {
     setup)
       [ -x "$MKCERT_BIN" ] || die 'mkcert not found: brew install mkcert nss'
       info 'Installing the mkcert local CA (macOS will ask for your password)…'
-      "$MKCERT_BIN" -install && ok 'Local CA installed: devhost certificates are trusted by Safari, Chrome and Firefox' ;;
+      "$MKCERT_BIN" -install && ok 'Local CA installed: devhost certificates are trusted by Safari, Chrome and Firefox' && php_ca_update ;;
+    ca) php_ca_update ;;
     renew-all)
       local s; for s in $(all_sites); do ( load_site "$s"; [ "$SSL" = yes ] && ssl_make "$s" ); done
       apache_reload ;;
-    ""|-h|--help) msg 'Usage: devhost ssl setup | devhost ssl <domain> | devhost ssl renew-all'; echo ;;
+    ""|-h|--help) msg 'Usage: devhost ssl setup | devhost ssl <domain> | devhost ssl renew-all | devhost ssl ca'; echo ;;
     *) ssl_make "$sub"; apache_reload ;;
   esac
 }
@@ -1645,6 +1684,8 @@ cmd_doctor() {
   [ -x "$HTTPD_BIN" ] && ok 'Apache (brew): %s' "$("$HTTPD_BIN" -v | head -1 | sed 's/Server version: //')" || { err 'Apache (brew) missing: brew install httpd'; problems=$((problems+1)); }
   [ -x "$MKCERT_BIN" ] && ok 'mkcert found' || { err 'mkcert missing: brew install mkcert nss'; problems=$((problems+1)); }
   ca_installed && ok 'mkcert local CA installed' || { warn 'mkcert CA not installed: devhost ssl setup'; problems=$((problems+1)); }
+  if [ -f "$CA_BUNDLE" ]; then ok 'CA list for PHP: %s (%s certificates)' "$CA_BUNDLE" "$(ca_count)"
+  else warn 'CA list for PHP missing (curl fails on https): devhost ssl ca'; problems=$((problems+1)); fi
   local out; out="$(apache_test)" && ok 'Apache configuration valid' || { err 'Apache configuration: %s' "$out"; problems=$((problems+1)); }
   for v in $(php_installed_versions); do
     real="$(php_real "$v")"
@@ -1788,6 +1829,7 @@ cmd_help() {
   hcmd "ssl setup"               "install the local CA (once)"
   hcmd "ssl <domain>"            "regenerate the site certificate"
   hcmd "ssl renew-all"           "regenerate all certificates"
+  hcmd "ssl ca"                  "update the CA list PHP uses (public CAs + local CA)"
   hcmd "hosts sync"              "align /etc/hosts with the sites"
   echo
   section "$C_CYN" "Database"
@@ -2006,7 +2048,7 @@ _it() {
     "disabled") _T="disattivato" ;;
     "Site") _T="Sito" ;;
     "Status") _T="Stato" ;;
-    "Usage: devhost ssl setup | devhost ssl <domain> | devhost ssl renew-all") _T="Uso: devhost ssl setup | devhost ssl <dominio> | devhost ssl renew-all" ;;
+    "Usage: devhost ssl setup | devhost ssl <domain> | devhost ssl renew-all | devhost ssl ca") _T="Uso: devhost ssl setup | devhost ssl <dominio> | devhost ssl renew-all | devhost ssl ca" ;;
     "MySQL user for %s [root]:") _T="Utente MySQL per %s [root]:" ;;
     "Password (not shown):") _T="Password (non viene mostrata):" ;;
     "Usage: devhost db <command> [--on instance]   (instances: %s; default %s)") _T="Uso: devhost db <comando> [--on istanza]   (istanze: %s; default %s)" ;;
@@ -2271,6 +2313,11 @@ _it() {
     "%s: database %s (port %s)") _T="%s: database %s (porta %s)" ;;
     "devhost only records the instance: the connection (host 127.0.0.1, port %s) is set in the project configuration (.env, wp-config.php…)") _T="devhost registra solo l'istanza: la connessione (host 127.0.0.1, porta %s) si imposta nella configurazione del progetto (.env, wp-config.php…)" ;;
     "database instance of a site (several domains allowed)") _T="istanza database di un sito (anche più domini)" ;;
+    "CA list for PHP: %s (%s certificates)") _T="Elenco CA per PHP: %s (%s certificati)" ;;
+    "CA list for PHP missing (curl fails on https): devhost ssl ca") _T="Elenco CA per PHP mancante (curl fallisce in https): devhost ssl ca" ;;
+    "Could not download %s: PHP uses the Windows trusted roots") _T="Impossibile scaricare %s: PHP usa le CA attendibili di Windows" ;;
+    "No public CA list found (brew install ca-certificates)") _T="Nessun elenco di CA pubbliche trovato (brew install ca-certificates)" ;;
+    "update the CA list PHP uses (public CAs + local CA)") _T="aggiorna l'elenco CA usato da PHP (CA pubbliche + CA locale)" ;;
   esac
 }
 # <<< i18n catalog <<<

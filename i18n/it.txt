@@ -170,7 +170,7 @@ enabled ||| attivo
 disabled ||| disattivato
 Site ||| Sito
 Status ||| Stato
-Usage: devhost ssl setup | devhost ssl <domain> | devhost ssl renew-all ||| Uso: devhost ssl setup | devhost ssl <dominio> | devhost ssl renew-all
+Usage: devhost ssl setup | devhost ssl <domain> | devhost ssl renew-all | devhost ssl ca ||| Uso: devhost ssl setup | devhost ssl <dominio> | devhost ssl renew-all | devhost ssl ca
 MySQL user for %s [root]: ||| Utente MySQL per %s [root]:
 Password (not shown): ||| Password (non viene mostrata):
 Usage: devhost db <command> [--on instance]   (instances: %s; default %s) ||| Uso: devhost db <comando> [--on istanza]   (istanze: %s; default %s)
@@ -437,3 +437,8 @@ Usage: devhost db use <domain> [domain...] --on <instance> ||| Uso: devhost db u
 %s: database %s (port %s) ||| %s: database %s (porta %s)
 devhost only records the instance: the connection (host 127.0.0.1, port %s) is set in the project configuration (.env, wp-config.php…) ||| devhost registra solo l'istanza: la connessione (host 127.0.0.1, porta %s) si imposta nella configurazione del progetto (.env, wp-config.php…)
 database instance of a site (several domains allowed) ||| istanza database di un sito (anche più domini)
+CA list for PHP: %s (%s certificates) ||| Elenco CA per PHP: %s (%s certificati)
+CA list for PHP missing (curl fails on https): devhost ssl ca ||| Elenco CA per PHP mancante (curl fallisce in https): devhost ssl ca
+Could not download %s: PHP uses the Windows trusted roots ||| Impossibile scaricare %s: PHP usa le CA attendibili di Windows
+No public CA list found (brew install ca-certificates) ||| Nessun elenco di CA pubbliche trovato (brew install ca-certificates)
+update the CA list PHP uses (public CAs + local CA) ||| aggiorna l'elenco CA usato da PHP (CA pubbliche + CA locale)
